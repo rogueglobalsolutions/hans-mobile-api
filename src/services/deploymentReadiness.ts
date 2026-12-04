@@ -1,6 +1,7 @@
 interface ReadinessWaitOptions {
   timeoutMs?: number;
   intervalMs?: number;
+  requireProduction?: boolean;
   fetcher?: typeof fetch;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -8,7 +9,7 @@ interface ReadinessWaitOptions {
 
 export async function waitForDeploymentReadiness(
   url: string, revision: string,
-  { timeoutMs = 90_000, intervalMs = 2_000, fetcher = fetch, now = Date.now,
+  { timeoutMs = 90_000, intervalMs = 2_000, requireProduction = false, fetcher = fetch, now = Date.now,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }: ReadinessWaitOptions = {},
 ): Promise<void> {
   const target = new URL(url);
@@ -24,10 +25,12 @@ export async function waitForDeploymentReadiness(
         headers: { "Cache-Control": "no-cache" }, redirect: "error",
         signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, deadline - now()))),
       });
-      const data = await response.json() as { status?: string; revision?: string };
-      if (response.status === 200 && data.status === "ready" && data.revision === revision) return;
+      const data = await response.json() as { status?: string; revision?: string; production?: boolean };
+      if (response.status === 200 && data.status === "ready" && data.revision === revision && (!requireProduction || data.production === true)) return;
       reason = response.status !== 200 ? `readiness HTTP ${response.status}`
-        : data.status !== "ready" ? "database is not ready" : "running revision does not match the tested commit";
+        : data.status !== "ready" ? "database is not ready"
+        : data.revision !== revision ? "running revision does not match the tested commit"
+        : "running service must set NODE_ENV=production before loading environment files";
     } catch {
       reason = "readiness endpoint was unreachable or returned an invalid response";
     }

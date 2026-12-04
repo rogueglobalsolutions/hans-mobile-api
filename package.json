@@ -21,6 +21,7 @@
     "db:pull": "bash scripts/db-pull.sh",
     "build": "tsc",
     "start": "node dist/app.js",
+    "check:env:production": "NODE_ENV=production node dist/scripts/checkProductionEnvironment.js",
     "test": "node --test dist/services/*.test.js dist/routes/*.test.js scripts/*.test.cjs",
     "seed:products": "ts-node-dev --transpile-only prisma/seed-products.ts",
     "backfill:product-pricing": "node dist/scripts/backfillProductPricing.js",

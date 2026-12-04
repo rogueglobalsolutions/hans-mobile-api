@@ -44,7 +44,8 @@ if (command === 'node' && args[0] === '-e') {
   const result = spawnSync(process.execPath, args, {stdio: 'inherit'});
   process.exit(result.status ?? 1);
 }
-if (command === 'node' && args[0] !== '-e' && scenario === 'readiness') process.exit(1);
+if (command === 'node' && args[0] === 'dist/scripts/checkProductionEnvironment.js' && scenario === 'environment') process.exit(1);
+if (command === 'node' && args[0] === 'dist/scripts/checkDeploymentReadiness.js' && scenario === 'readiness') process.exit(1);
 `, { mode: 0o755 });
   }
   const workflow = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/deploy.yml'), 'utf8');
@@ -65,6 +66,16 @@ const restarted = commands => commands.some(({command, args}) => command === 'su
 const migrated = commands => commands.some(({command, args}) => command === 'npx' && args.join(' ') === 'prisma migrate deploy');
 const reached = (commands, command, prefix) => commands.some(call => call.command === command && call.args.slice(0, prefix.length).join(' ') === prefix.join(' '));
 
+test('CI validates test-branch and pull requests but gates production steps to main pushes', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/deploy.yml'), 'utf8');
+  assert.match(workflow, /push:\n\s+branches:\n\s+- main\n\s+- test-branch/);
+  assert.match(workflow, /pull_request:\n\s+branches:\n\s+- main/);
+  for (const step of ['Prepare reviewed deployment script', 'Deploy (only if above succeeds)']) {
+    const nextLines = workflow.slice(workflow.indexOf(`- name: ${step}`)).split('\n');
+    assert.equal(nextLines[1].trim(), "if: github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  }
+});
+
 test('deployment script is valid Bash and does not contain destructive recovery commands', () => {
   const syntax = spawnSync('/bin/bash', ['-n', script], {encoding: 'utf8'});
   assert.equal(syntax.status, 0, syntax.stderr);
@@ -79,7 +90,8 @@ test('successful deployment locks before checkout and builds before migrations/r
     const calls = state.commands.map(({command, args}) => command + ' ' + args.join(' '));
     assert.ok(calls.indexOf('flock -n 9') < calls.indexOf('git fetch origin main'));
     assert.ok(calls.includes('git merge --ff-only ' + revision));
-    assert.ok(calls.indexOf('npm run build') < calls.indexOf('npx prisma migrate deploy'));
+    assert.ok(calls.indexOf('npm run build') < calls.indexOf('node dist/scripts/checkProductionEnvironment.js'));
+    assert.ok(calls.indexOf('node dist/scripts/checkProductionEnvironment.js') < calls.indexOf('npx prisma migrate deploy'));
     assert.ok(calls.indexOf('npx prisma migrate status') < calls.indexOf('sudo -n systemctl restart hans-api'));
     assert.ok(calls.indexOf('sudo -n systemctl restart hans-api') < calls.indexOf('node dist/scripts/checkDeploymentReadiness.js ' + revision));
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state.root, 'dist/deployment.json'), 'utf8')), {revision});
@@ -87,7 +99,7 @@ test('successful deployment locks before checkout and builds before migrations/r
   } finally { state.cleanup(); }
 });
 
-for (const scenario of ['root', 'locked', 'branch', 'dirty', 'permissions', 'workdir', 'sudo', 'fetch', 'untrusted', 'revision', 'install', 'generate', 'build']) {
+for (const scenario of ['root', 'locked', 'branch', 'dirty', 'permissions', 'workdir', 'sudo', 'fetch', 'untrusted', 'revision', 'install', 'generate', 'build', 'environment']) {
   test(`failure at ${scenario} prevents database migrations and restart`, () => {
     const state = fixture(scenario);
     try {
@@ -97,7 +109,7 @@ for (const scenario of ['root', 'locked', 'branch', 'dirty', 'permissions', 'wor
         dirty: ['git', ['status']], permissions: ['find', ['dist']], workdir: ['systemctl', ['show']],
         sudo: ['sudo', ['-n', '-l']], fetch: ['git', ['fetch']], untrusted: ['git', ['merge-base']],
         revision: ['git', ['rev-parse']], install: ['npm', ['ci']], generate: ['npx', ['prisma', 'generate']],
-        build: ['npm', ['run', 'build']],
+        build: ['npm', ['run', 'build']], environment: ['node', ['dist/scripts/checkProductionEnvironment.js']],
       }[scenario];
       assert.ok(reached(state.commands, ...failureCommand), `Must reach the intended ${scenario} failure.`);
       assert.equal(migrated(state.commands), false);
@@ -132,7 +144,7 @@ for (const scenario of ['restart', 'inactive', 'readiness']) {
   });
 }
 
-for (const scenario of ['success', 'build', 'migration']) {
+for (const scenario of ['success', 'build', 'environment', 'migration']) {
   test(`the actual encoded SSH wrapper propagates ${scenario}`, () => {
     const state = fixture(scenario, true);
     try {

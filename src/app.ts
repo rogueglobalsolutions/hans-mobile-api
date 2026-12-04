@@ -2,7 +2,11 @@ import express from "express";
 import cors from "cors";
 import path from "path";
 import http from "http";
-import "./config/env";
+import { ENVIRONMENT_MODE } from "./config/env";
+import { assertProductionEnvironment } from "./services/productionEnvironment";
+
+if (process.env.NODE_ENV === "production") assertProductionEnvironment(process.env, ENVIRONMENT_MODE);
+
 import authRoutes from "./routes/auth.routes";
 import verificationRoutes from "./routes/verification.routes";
 import adminRoutes from "./routes/admin.routes";

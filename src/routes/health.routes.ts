@@ -15,12 +15,14 @@ export function deploymentRevision(): string | null {
 export function createHealthRouter({
   probe = checkDatabaseReadiness,
   revision = deploymentRevision(),
+  production = process.env.NODE_ENV === "production",
   now = Date.now,
   cacheMs = 5_000,
   logFailure = () => console.error("Database schema readiness check failed."),
 }: {
   probe?: () => Promise<void>;
   revision?: string | null;
+  production?: boolean;
   now?: () => number;
   cacheMs?: number;
   logFailure?: () => void;
@@ -44,7 +46,7 @@ export function createHealthRouter({
       });
     }
     const ready = await cached;
-    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "not_ready", revision });
+    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "not_ready", revision, production });
   });
   return router;
 }

@@ -1,7 +1,11 @@
-name: Deploy Backend
+name: Validate and Deploy Backend
 
 on:
   push:
+    branches:
+      - main
+      - test-branch
+  pull_request:
     branches:
       - main
 
@@ -9,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hans-api-production
+  group: hans-api-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -41,13 +45,15 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Test
+      - name: Test application, deployment, and environment guards
         run: npm test
 
       - name: Prepare reviewed deployment script
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: printf 'DEPLOY_SCRIPT=%s\n' "$(base64 -w 0 scripts/deploy.sh)" >> "$GITHUB_ENV"
 
       - name: Deploy (only if above succeeds)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: appleboy/ssh-action@v1.0.3
         env:
           DEPLOY_SHA: ${{ github.sha }}

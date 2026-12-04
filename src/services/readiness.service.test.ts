@@ -5,13 +5,19 @@ import test from "node:test";
 import { applicationSchemaQueries, checkDatabaseReadiness, schemaReadinessQueries } from "./readiness.service";
 
 test("readiness covers every generated model and the previously missing fields", () => {
-  assert.equal(applicationSchemaQueries.length, 37);
+  const schema = fs.readFileSync(path.join(__dirname, "..", "..", "prisma", "schema.prisma"), "utf8");
+  const modelNames = [...schema.matchAll(/^model\s+(\w+)\s*\{/gm)].map(match => match[1]);
+  assert.ok(modelNames.length > 0);
+  assert.equal(applicationSchemaQueries.length, modelNames.length, "Regenerate Prisma after changing the schema.");
+  for (const model of modelNames) {
+    assert.equal(applicationSchemaQueries.filter(query => query.endsWith(`FROM "public"."${model}" LIMIT 0`)).length, 1,
+      `Readiness must cover ${model} exactly once.`);
+  }
   assert.ok(applicationSchemaQueries.some((query) => query.includes('"deletedAt"') && query.includes('"public"."User"')));
   assert.ok(applicationSchemaQueries.some((query) => query.includes('"weightLbs"') && query.includes('"public"."Product"')));
   assert.ok(applicationSchemaQueries.some((query) => query.includes('"public"."TrainingChangeRequest"')));
   assert.ok(applicationSchemaQueries.some((query) => query.includes('"public"."ContestWeekResult"')));
   for (const query of applicationSchemaQueries) assert.match(query, /^SELECT .* LIMIT 0$/);
-  const schema = fs.readFileSync(path.join(__dirname, "..", "..", "prisma", "schema.prisma"), "utf8");
   assert.doesNotMatch(schema, /@@?map\s*\(|@@schema\s*\(/, "Adapt readiness metadata before adding database name/schema mappings.");
 });
 

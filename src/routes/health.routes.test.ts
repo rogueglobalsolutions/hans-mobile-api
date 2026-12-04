@@ -34,14 +34,14 @@ test("readiness reports the startup revision and caches schema checks", async ()
   let calls = 0;
   let now = 1000;
   const revision = "a".repeat(40);
-  const server = await serverFor(createHealthRouter({ revision, now: () => now,
+  const server = await serverFor(createHealthRouter({ revision, production: true, now: () => now,
     probe: async () => { calls++; } }));
   try {
     for (let index = 0; index < 2; index++) {
       const response = await fetch(server.url + "/ready");
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("cache-control"), "no-store");
-      assert.deepEqual(await response.json(), { status: "ready", revision });
+      assert.deepEqual(await response.json(), { status: "ready", revision, production: true });
     }
     assert.equal(calls, 1);
     now += 5000;
@@ -54,7 +54,7 @@ test("database failures return 503 without exposing error details and can recove
   let now = 0;
   let failing = true;
   let logs = 0;
-  const server = await serverFor(createHealthRouter({ revision: "b".repeat(40), now: () => now,
+  const server = await serverFor(createHealthRouter({ revision: "b".repeat(40), production: false, now: () => now,
     logFailure: () => { logs++; }, probe: async () => {
       if (failing) throw new Error("private database credential and schema details");
     } }));
@@ -62,7 +62,7 @@ test("database failures return 503 without exposing error details and can recove
     const failed = await fetch(server.url + "/ready");
     assert.equal(failed.status, 503);
     const body = await failed.json();
-    assert.deepEqual(body, { status: "not_ready", revision: "b".repeat(40) });
+    assert.deepEqual(body, { status: "not_ready", revision: "b".repeat(40), production: false });
     assert.equal(logs, 1);
     failing = false;
     now += 5000;

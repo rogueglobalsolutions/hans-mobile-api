@@ -70,6 +70,9 @@ stage="build"
 npm run build
 node -e 'const fs = require("node:fs"); fs.writeFileSync("dist/deployment.json", JSON.stringify({revision: process.argv[1]}) + "\n", {mode: 0o644}); fs.chmodSync("dist/deployment.json", 0o644);' "$revision"
 
+stage="validate production environment"
+NODE_ENV=production node dist/scripts/checkProductionEnvironment.js
+
 stage="apply migrations"
 NODE_ENV=production npx prisma migrate deploy
 stage="verify migration history"
