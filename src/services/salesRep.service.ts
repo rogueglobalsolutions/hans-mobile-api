@@ -72,7 +72,7 @@ export async function createSalesRep(
   password: string,
 ) {
   const existing = await prisma.user.findFirst({
-    where: { OR: [{ email }, { phoneNumber }] },
+    where: { OR: [{ email: { equals: email, mode: "insensitive" } }, { phoneNumber }] },
   });
   if (existing) throw new Error("A user with that email or phone number already exists");
 

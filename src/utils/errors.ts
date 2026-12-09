@@ -1,4 +1,9 @@
 const SAFE_MESSAGES: Record<string, string> = {
+  // Order notes
+  "Note can't be empty": "Note can't be empty",
+  "Note must be 2000 characters or fewer": "Note must be 2000 characters or fewer",
+  "Note not found": "This note was already deleted.",
+  "You can only delete your own notes": "You can only delete your own notes",
   // Draft orders
   "Payment links need PUBLIC_API_URL on the server": "Payment links are not configured on the server yet (PUBLIC_API_URL is missing).",
   "Choose a medical professional for this order": "Choose a medical professional for this order",
@@ -145,6 +150,7 @@ const SAFE_MESSAGES: Record<string, string> = {
   "Product price changed. Refresh and try again": "Product pricing changed. Refresh and try again.",
   "Change Stripe mapping and product pricing separately": "Save Stripe mapping and price changes separately.",
   "Order not found": "Order not found.",
+  "Order is not archived": "This order is not archived.",
   "Shipping label not found": "Shipping label not found.",
   "At least one product is required": "At least one product is required.",
   "Product is out of stock": "Product is out of stock.",
@@ -301,6 +307,9 @@ const FALLBACK_MESSAGES: Record<string, string> = {
   lookupDraftCustomers: "Failed to load medical professionals.",
   lookupDraftProducts: "Failed to load products.",
   quoteDraftOrder: "Could not price this order.",
+  // Order notes
+  addOrderNote: "Failed to save note.",
+  deleteOrderNote: "Failed to delete note.",
 };
 
 export function sanitizeError(error: unknown, operation: string): string {

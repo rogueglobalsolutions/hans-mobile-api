@@ -1,9 +1,21 @@
 import { Request, Response, NextFunction } from "express";
+import path from "path";
 import prisma from "../config/prisma";
 import { Role } from "../generated/prisma/enums";
 import { authenticateToken } from "./auth";
 
 const publicDirectories = new Set(["ads", "product-images", "trainings-bg-img", "trainings-speaker-img"]);
+
+// Upload filenames are timestamped and never rewritten, so public files can be cached by
+// devices for a week. Private files must never sit in a shared cache; clients revalidate
+// them via ETag on every use.
+export function setUploadCacheHeaders(res: Response, filePath: string) {
+  const directory = path.basename(path.dirname(filePath));
+  res.setHeader(
+    "Cache-Control",
+    publicDirectories.has(directory) ? "public, max-age=604800" : "private, no-cache",
+  );
+}
 const privateDirectories = new Set([
   "verifications", "profile-pictures", "ba-media", "contest-media", "training-docs",
   "chat", "training-requests", "shipping-labels",

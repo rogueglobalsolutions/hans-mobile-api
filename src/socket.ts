@@ -1,7 +1,8 @@
 import { Server as HttpServer } from "http";
 import { Server as SocketIOServer, Socket } from "socket.io";
-import jwt from "jsonwebtoken";
 import { saveMessage, getRecentMessages } from "./services/chat.service";
+import { verifyToken } from "./utils/jwt";
+import { corsOrigin } from "./utils/cors";
 
 interface AuthenticatedSocket extends Socket {
   userId?: string;
@@ -21,8 +22,9 @@ function isRateLimited(socketId: string): boolean {
 
 export function initSocket(server: HttpServer) {
   const io = new SocketIOServer(server, {
+    // Same origins as the REST API (CORS_ORIGINS); not a blanket "*" once that is set.
     cors: {
-      origin: "*",
+      origin: corsOrigin(),
       methods: ["GET", "POST"],
     },
   });
@@ -37,14 +39,14 @@ export function initSocket(server: HttpServer) {
 
     const raw = token.startsWith("Bearer ") ? token.slice(7) : token;
 
-    try {
-      const payload = jwt.verify(raw, process.env.JWT_SECRET!) as { userId: string; fullName: string };
-      socket.userId = payload.userId;
-      socket.fullName = payload.fullName;
-      next();
-    } catch {
-      next(new Error("Invalid or expired token"));
+    // Same secret (and fallback) as the REST middleware, so a token valid there is valid here.
+    const payload = verifyToken<{ userId: string; fullName?: string }>(raw);
+    if (!payload?.userId) {
+      return next(new Error("Invalid or expired token"));
     }
+    socket.userId = payload.userId;
+    socket.fullName = payload.fullName;
+    next();
   });
 
   io.on("connection", async (socket: AuthenticatedSocket) => {

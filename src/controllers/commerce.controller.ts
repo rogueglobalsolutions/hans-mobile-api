@@ -271,10 +271,30 @@ export async function getOrderCounts(req: Request, res: Response) {
 
 export async function getAdminOrderById(req: Request, res: Response) {
   try {
-    const data = await commerceService.getOrderById(param(req.params.id));
+    const data = await commerceService.getAdminOrderById(param(req.params.id));
     res.json({ success: true, data });
   } catch (err) {
     sendError(res, err, "getCommerceOrderById", 404);
+  }
+}
+
+export async function addOrderNote(req: Request, res: Response) {
+  try {
+    const authorId = (req as any).userId as string;
+    const data = await commerceService.addOrderNote(param(req.params.id), authorId, req.body?.body);
+    res.status(201).json({ success: true, data });
+  } catch (err) {
+    sendError(res, err, "addOrderNote", 400);
+  }
+}
+
+export async function deleteOrderNote(req: Request, res: Response) {
+  try {
+    const userId = (req as any).userId as string;
+    await commerceService.deleteOrderNote(param(req.params.id), param(req.params.noteId), userId);
+    res.json({ success: true });
+  } catch (err) {
+    sendError(res, err, "deleteOrderNote", 400);
   }
 }
 
@@ -358,6 +378,16 @@ export async function archiveOrder(req: Request, res: Response) {
   }
 }
 
+export async function unarchiveOrder(req: Request, res: Response) {
+  try {
+    const adminId = (req as any).userId as string;
+    const data = await commerceService.unarchiveOrder(param(req.params.id), adminId, req.body?.note);
+    res.json({ success: true, data });
+  } catch (err) {
+    sendError(res, err, "updateCommerceOrder", 400);
+  }
+}
+
 export async function duplicateOrder(req: Request, res: Response) {
   try {
     const data = await commerceService.getDuplicateOrderPayload(param(req.params.id));
@@ -396,6 +426,7 @@ export async function getRevenueSummary(req: Request, res: Response) {
       filterType: str(req.query.filterType) as any,
       startDate: str(req.query.startDate),
       endDate: str(req.query.endDate),
+      timeZone: str(req.query.timeZone),
     });
     res.json({ success: true, data });
   } catch (err) {
@@ -422,6 +453,7 @@ export async function getSalesReport(req: Request, res: Response) {
       filterType: str(req.query.filterType) as any,
       startDate: str(req.query.startDate),
       endDate: str(req.query.endDate),
+      timeZone: str(req.query.timeZone),
     });
     res.json({ success: true, data });
   } catch (err) {

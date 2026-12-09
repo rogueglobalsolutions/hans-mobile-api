@@ -62,6 +62,34 @@ interface DateRangeInput {
   filterType?: FilterType;
   startDate?: string;
   endDate?: string;
+  /** IANA zone the day and week labels are counted in (the viewer's); see reportTimeZone. */
+  timeZone?: string;
+}
+
+// Day labels in reports must not follow the server clock: a VPS on UTC would move a US evening
+// sale to the next day. Use the caller's zone when it is valid, else REPORT_TIME_ZONE, else the
+// business zone (New Jersey, as the contest weeks use).
+const DEFAULT_REPORT_TIME_ZONE = "America/New_York";
+
+function isTimeZone(value?: string | null): value is string {
+  if (!value) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function reportTimeZone(requested?: string) {
+  if (isTimeZone(requested)) return requested;
+  const configured = process.env.REPORT_TIME_ZONE;
+  return isTimeZone(configured) ? configured : DEFAULT_REPORT_TIME_ZONE;
+}
+
+/** Day of the month (1-31) of `date` in `timeZone`. */
+function dayOfMonthIn(date: Date, timeZone: string) {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric" }).format(date));
 }
 
 interface OrderItemInput {
@@ -316,6 +344,7 @@ function formatOrderSummary(order: any) {
     trackingUrl: order.trackingUrl,
     createdAt: order.createdAt,
     paidAt: order.paidAt,
+    archivedAt: order.archivedAt ?? null,
     cancellationRequested: order.cancellationRequested,
     cancellationRequestedAt: order.cancellationRequestedAt,
     cancellationRequestReason: order.cancellationRequestReason,
@@ -1146,6 +1175,52 @@ export async function getOrderById(orderId: string, userId?: string) {
   return formatOrderDetail(order);
 }
 
+/** Admin view of an order: the detail plus staff-only notes. Never use this on a customer route. */
+export async function getAdminOrderById(orderId: string) {
+  const [detail, notes] = await Promise.all([
+    getOrderById(orderId),
+    prisma.orderNote.findMany({
+      where: { orderId },
+      orderBy: { createdAt: "desc" },
+      include: { author: { select: { fullName: true } } },
+    }),
+  ]);
+  return { ...detail, adminNotes: notes.map(formatOrderNote) };
+}
+
+function formatOrderNote(note: { id: string; body: string; createdAt: Date; authorId: string | null; author: { fullName: string } | null }) {
+  return {
+    id: note.id,
+    body: note.body,
+    createdAt: note.createdAt,
+    authorId: note.authorId,
+    authorName: note.author?.fullName ?? "Former staff",
+  };
+}
+
+const ORDER_NOTE_MAX_LENGTH = 2000;
+
+export async function addOrderNote(orderId: string, authorId: string, body: unknown) {
+  const text = typeof body === "string" ? body.trim() : "";
+  if (!text) throw new Error("Note can't be empty");
+  if (text.length > ORDER_NOTE_MAX_LENGTH) throw new Error(`Note must be ${ORDER_NOTE_MAX_LENGTH} characters or fewer`);
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true } });
+  if (!order) throw new Error("Order not found");
+  const note = await prisma.orderNote.create({
+    data: { orderId, authorId, body: text },
+    include: { author: { select: { fullName: true } } },
+  });
+  return formatOrderNote(note);
+}
+
+/** Only the note's author can delete it, matching the apps, which show Delete on your own notes only. */
+export async function deleteOrderNote(orderId: string, noteId: string, userId: string) {
+  const note = await prisma.orderNote.findFirst({ where: { id: noteId, orderId } });
+  if (!note) throw new Error("Note not found");
+  if (note.authorId !== userId) throw new Error("You can only delete your own notes");
+  await prisma.orderNote.delete({ where: { id: noteId } });
+}
+
 export async function updateOrderStatus(orderId: string, adminId: string, input: any) {
   const current = await prisma.order.findUnique({ where: { id: orderId } });
   if (!current) throw new Error("Order not found");
@@ -1346,7 +1421,7 @@ export async function cancelOrder(orderId: string, adminId: string, input: any =
     include: { items: true, shippingLabels: true },
   });
   if (!current) throw new Error("Order not found");
-  if (current.status === CommerceOrderStatus.CANCELLED) return getOrderById(orderId);
+  if (current.status === CommerceOrderStatus.CANCELLED) return getAdminOrderById(orderId);
   if (current.status === CommerceOrderStatus.SHIPPED || current.status === CommerceOrderStatus.DELIVERED) {
     throw new Error("Shipped or delivered orders cannot be cancelled");
   }
@@ -1382,7 +1457,7 @@ export async function cancelOrder(orderId: string, adminId: string, input: any =
     });
     return tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
   });
-  if (!order) return getOrderById(orderId);
+  if (!order) return getAdminOrderById(orderId);
   return formatOrderSummary(order);
 }
 
@@ -1487,7 +1562,7 @@ export async function refundOrder(orderId: string, adminId: string, input: any =
     });
   });
 
-  return getOrderById(orderId);
+  return getAdminOrderById(orderId);
 }
 
 export async function requestOrderCancellation(orderId: string, userId: string, reason?: string) {
@@ -1568,7 +1643,7 @@ export async function approveCancellationRequest(orderId: string, adminId: strin
     return refundOrder(orderId, adminId, { reason: "Refund for approved cancellation" });
   }
 
-  return getOrderById(orderId);
+  return getAdminOrderById(orderId);
 }
 
 export async function declineCancellationRequest(orderId: string, adminId: string, note?: string) {
@@ -1591,7 +1666,7 @@ export async function declineCancellationRequest(orderId: string, adminId: strin
     });
   });
 
-  return getOrderById(orderId);
+  return getAdminOrderById(orderId);
 }
 
 export async function archiveOrder(orderId: string, adminId: string, note?: string) {
@@ -1603,6 +1678,24 @@ export async function archiveOrder(orderId: string, adminId: string, note?: stri
     });
     await tx.orderStatusHistory.create({
       data: { orderId, updatedById: adminId, action: "archive", note: note || null },
+    });
+    return updated;
+  });
+  return formatOrderSummary(order);
+}
+
+export async function unarchiveOrder(orderId: string, adminId: string, note?: string) {
+  const order = await prisma.$transaction(async (tx) => {
+    const existing = await tx.order.findUnique({ where: { id: orderId }, select: { archivedAt: true } });
+    if (!existing) throw new Error("Order not found");
+    if (!existing.archivedAt) throw new Error("Order is not archived");
+    const updated = await tx.order.update({
+      where: { id: orderId },
+      data: { archivedAt: null },
+      include: { items: true },
+    });
+    await tx.orderStatusHistory.create({
+      data: { orderId, updatedById: adminId, action: "unarchive", note: note || null },
     });
     return updated;
   });
@@ -1763,11 +1856,12 @@ export async function getRevenueSummary(input: DateRangeInput = {}) {
 
   const buckets = new Map<string, { amount: number; orderCount: number }>();
   const weekly = input.filterType !== "monthly";
+  const timeZone = reportTimeZone(input.timeZone);
   for (const order of orders) {
     const date = new Date(order.createdAt);
     const label = weekly
-      ? date.toLocaleDateString("en-US", { weekday: "short" })
-      : `Wk ${Math.ceil(date.getDate() / 7)}`;
+      ? date.toLocaleDateString("en-US", { weekday: "short", timeZone })
+      : `Wk ${Math.ceil(dayOfMonthIn(date, timeZone) / 7)}`;
     const current = buckets.get(label) ?? { amount: 0, orderCount: 0 };
     current.amount += order.totalAmountCents;
     current.orderCount += 1;
@@ -1883,8 +1977,9 @@ export async function getSalesReport(input: DateRangeInput = {}) {
   ]);
 
   const buckets = new Map<string, { revenue: number; orderCount: number }>();
+  const timeZone = reportTimeZone(input.timeZone);
   for (const order of currentOrders) {
-    const label = new Date(order.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const label = new Date(order.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone });
     const current = buckets.get(label) ?? { revenue: 0, orderCount: 0 };
     current.revenue += order.totalAmountCents;
     current.orderCount += 1;
@@ -1908,6 +2003,7 @@ export async function getSalesReport(input: DateRangeInput = {}) {
     })),
     previousRevenue: toDollars(previousRevenueCents),
     previousOrders: previousOrders.length,
+    timeZone,
   };
 }
 

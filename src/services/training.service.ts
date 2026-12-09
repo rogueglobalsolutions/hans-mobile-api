@@ -835,6 +835,38 @@ export async function getTrainingEnrollees(trainingId: string) {
   }));
 }
 
+/**
+ * Admin: one person's paid registrations, newest training first, each with its training.
+ * Same enrollment shape as getTrainingEnrollees, so the web customer page needs one request
+ * instead of one per training. Includes cancelled and past trainings (it is their history).
+ */
+export async function getUserTrainingEnrollments(userId: string) {
+  const enrollments = await prisma.enrollment.findMany({
+    where: { userId, paymentStatus: PaymentStatus.COMPLETED },
+    include: {
+      user:     { select: { id: true, fullName: true, email: true, phoneNumber: true } },
+      salesRep: { select: { id: true, fullName: true } },
+      changeRequests: {
+        include: {
+          requestedTraining: { select: { id: true, title: true, scheduledAt: true, endsAt: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      },
+      training: {
+        select: {
+          id: true, type: true, brand: true, level: true, learningFormats: true, title: true,
+          speaker: true, speakerImagePath: true, backgroundImagePath: true, location: true,
+          scheduledAt: true, endsAt: true, price: true, creditScore: true, maxEnrollees: true,
+          maxObservers: true, observerPrice: true, status: true, createdAt: true, subOptions: true,
+        },
+      },
+    },
+  });
+  return enrollments
+    .map(({ training, ...enrollment }) => ({ training, enrollment }))
+    .sort((a, b) => (b.training.scheduledAt?.getTime() ?? 0) - (a.training.scheduledAt?.getTime() ?? 0));
+}
+
 export async function markEnrollmentCompleted(trainingId: string, enrollmentId: string, adminId: string) {
   const enrollment = await prisma.enrollment.findFirst({
     where: { id: enrollmentId, trainingId },

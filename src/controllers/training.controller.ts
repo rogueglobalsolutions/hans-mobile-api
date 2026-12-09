@@ -463,6 +463,20 @@ export async function getTrainingEnrollees(req: Request, res: Response) {
   }
 }
 
+// Admin: every paid training registration of one user (customer detail page).
+export async function getUserTrainings(req: Request, res: Response) {
+  try {
+    const rows = await trainingService.getUserTrainingEnrollments(req.params.id as string);
+    return res.json({
+      success: true,
+      data: rows.map((row) => ({ training: formatTrainingResponse(row.training), enrollment: row.enrollment })),
+    });
+  } catch (err: any) {
+    console.error("[getUserTrainings]", err);
+    return res.status(500).json({ success: false, message: "Failed to retrieve this user's trainings" });
+  }
+}
+
 export async function completeEnrollment(req: Request, res: Response) {
   try {
     const data = await trainingService.markEnrollmentCompleted(

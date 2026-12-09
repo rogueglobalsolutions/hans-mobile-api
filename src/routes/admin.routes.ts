@@ -24,6 +24,7 @@ router.get("/dashboard/summary", adminDashboardController.getDashboardSummary);
 // ─── Verification management ──────────────────────────────────────────────────
 
 router.get("/users", verificationController.getAllUsers);
+router.get("/users/:id/trainings", trainingController.getUserTrainings);
 router.get("/verifications", verificationController.getMedUsers);
 router.get("/verifications/pending", verificationController.getPendingVerifications);
 router.get("/verifications/:userId", verificationController.getMedUserById);
@@ -105,7 +106,10 @@ router.post("/commerce/orders/:id/cancel", commerceController.cancelOrder);
 router.post("/commerce/orders/:id/refund", commerceController.refundOrder);
 router.post("/commerce/orders/:id/cancellation/approve", commerceController.approveCancellationRequest);
 router.post("/commerce/orders/:id/cancellation/decline", commerceController.declineCancellationRequest);
+router.post("/commerce/orders/:id/notes", commerceController.addOrderNote);
+router.delete("/commerce/orders/:id/notes/:noteId", commerceController.deleteOrderNote);
 router.post("/commerce/orders/:id/archive", commerceController.archiveOrder);
+router.post("/commerce/orders/:id/unarchive", commerceController.unarchiveOrder);
 router.post("/commerce/orders/:id/duplicate", commerceController.duplicateOrder);
 router.post("/commerce/orders/:id/shipping-labels", commerceController.createShippingLabel);
 router.post("/commerce/orders/:id/shipping-labels/ups", commerceController.generateUpsShippingLabel);

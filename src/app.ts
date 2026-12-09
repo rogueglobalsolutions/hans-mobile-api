@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import compression from "compression";
 import path from "path";
 import http from "http";
 import "./config/env";
@@ -20,10 +21,11 @@ import orderRoutes from "./routes/order.routes";
 import draftOrderRoutes from "./routes/draftOrder.routes";
 import * as salesRepController from "./controllers/salesRep.controller";
 import { authenticateToken, requireRole } from "./middleware/auth";
-import { secureUploads } from "./middleware/secureUploads";
+import { secureUploads, setUploadCacheHeaders } from "./middleware/secureUploads";
 import { requestLogger } from "./middleware/requestLogger";
 import { Role } from "./generated/prisma/enums";
 import { initSocket } from "./socket";
+import { corsOrigin } from "./utils/cors";
 import supportRoutes from "./routes/support.routes";
 import adsRoutes from "./routes/ads.routes";
 import discountRoutes from "./routes/discount.routes";
@@ -32,6 +34,7 @@ import healthRoutes from "./routes/health.routes";
 import { notificationRoutes, cartRoutes, favoriteRoutes } from "./routes/member.routes";
 import { enforceTrainingPaymentDeadlines } from "./services/trainingLifecycle.service";
 import { finalizeClosedContestWeeks } from "./services/contestWeek.service";
+import { removeOrphanChatImages } from "./services/chat.service";
 
 const app = express();
 const server = http.createServer(app);
@@ -39,7 +42,9 @@ initSocket(server);
 
 // Middleware
 app.use(requestLogger);
-app.use(cors());
+app.use(cors({ origin: corsOrigin() }));
+// Gzip JSON/text responses (product lists, dashboards); images are skipped as incompressible.
+app.use(compression());
 
 // Stripe signature verification requires the untouched request bytes. Register
 // this endpoint before the global JSON parser so req.body remains a Buffer.
@@ -51,7 +56,11 @@ app.post(
 
 app.use(express.json());
 
-app.use("/uploads", secureUploads, express.static(path.join(process.cwd(), "uploads")));
+app.use(
+  "/uploads",
+  secureUploads,
+  express.static(path.join(process.cwd(), "uploads"), { setHeaders: setUploadCacheHeaders }),
+);
 
 // Routes
 app.use("/api/health", healthRoutes);
@@ -102,7 +111,13 @@ server.listen(PORT, () => {
   finalizeClosedContestWeeks().catch((error) => {
     console.error("Failed to finalize closed contest weeks:", error);
   });
+  removeOrphanChatImages().catch((error) => {
+    console.error("Failed to remove unsent chat images:", error);
+  });
   const deadlineTimer = setInterval(() => {
+    removeOrphanChatImages().catch((error) => {
+      console.error("Failed to remove unsent chat images:", error);
+    });
     enforceTrainingPaymentDeadlines().catch((error) => {
       console.error("Failed to enforce training payment deadlines:", error);
     });

@@ -9,6 +9,8 @@ import { sendOtpEmail } from "./email.service";
 import { validateAndFormatPhone } from "../utils/phone";
 import { stripe } from "../config/stripe";
 
+const MAX_OTP_ATTEMPTS = 5;
+
 interface RegisterInput {
   fullName: string;
   email: string;
@@ -390,23 +392,41 @@ export async function verifyOtp(email: string, code: string) {
     throw new Error("Invalid OTP");
   }
 
+  // forgotPassword burns older codes, so the newest unused one is the only live code.
   const otp = await prisma.otp.findFirst({
     where: {
       userId: user.id,
-      code,
       used: false,
       expiresAt: { gt: new Date() },
     },
+    orderBy: { createdAt: "desc" },
   });
 
-  if (!otp) {
+  if (!otp || otp.attempts >= MAX_OTP_ATTEMPTS) {
     throw new Error("Invalid or expired OTP");
   }
 
-  await prisma.otp.update({
-    where: { id: otp.id },
+  if (otp.code !== code) {
+    // Count the miss atomically, then burn the code once the limit is reached so a
+    // 6-digit OTP can't be brute-forced within its 10-minute lifetime.
+    const updated = await prisma.otp.update({
+      where: { id: otp.id },
+      data: { attempts: { increment: 1 } },
+    });
+    if (updated.attempts >= MAX_OTP_ATTEMPTS) {
+      await prisma.otp.update({ where: { id: otp.id }, data: { used: true } });
+    }
+    throw new Error("Invalid or expired OTP");
+  }
+
+  // Conditional claim so two concurrent correct submissions can't both get a token.
+  const claimed = await prisma.otp.updateMany({
+    where: { id: otp.id, used: false, attempts: { lt: MAX_OTP_ATTEMPTS } },
     data: { used: true },
   });
+  if (claimed.count === 0) {
+    throw new Error("Invalid or expired OTP");
+  }
 
   const resetToken = signResetToken({ userId: user.id, purpose: "password-reset" });
 
