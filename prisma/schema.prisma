@@ -622,6 +622,7 @@ model Order {
   refundedAt                DateTime?
   shippedAt                 DateTime?
   deliveredAt               DateTime?
+  estimatedDeliveryAt       DateTime?
   archivedAt                DateTime?
   createdAt                 DateTime                @default(now())
   updatedAt                 DateTime                @updatedAt
@@ -632,6 +633,7 @@ model Order {
   creditReservation         CreditReservation?
   draftOrder                DraftOrder?
   adminNotes                OrderNote[]
+  shipmentEvents            ShipmentEvent[]
 
   @@index([userId])
   @@index([status])
@@ -1146,4 +1148,21 @@ model Favorite {
 
   @@unique([userId, productId])
   @@index([userId])
+}
+
+// One carrier scan of an order's parcel (UPS tracking), for the customer's delivery timeline.
+model ShipmentEvent {
+  id             String   @id @default(uuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  trackingNumber String
+  occurredAt     DateTime
+  milestone      String
+  description    String
+  location       String?
+  code           String?
+  createdAt      DateTime @default(now())
+
+  @@unique([orderId, trackingNumber, occurredAt, description])
+  @@index([orderId, occurredAt])
 }

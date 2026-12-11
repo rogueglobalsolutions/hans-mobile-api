@@ -6,6 +6,7 @@ import { syncProductToJson } from "./productJsonSync.service";
 import { UPS_DEFAULT_PACKAGE_WEIGHT_LBS } from "../config/ups";
 import * as upsService from "./ups.service";
 import { sendToUsers } from "./push.service";
+import * as emailService from "./email.service";
 import { shippingFeeCents as calculateShippingFeeCents } from "./shippingPolicy";
 import { listShippingAddresses } from "./shippingAddress.service";
 import {
@@ -390,6 +391,30 @@ function formatOrderDetail(order: any) {
     refunds: order.refunds ?? [],
     shippingLabels: order.shippingLabels ?? [],
     statusHistory: order.statusHistory ?? [],
+    tracking: formatTracking(order),
+  };
+}
+
+/** The parcel's trip for the customer: every carrier scan, newest first, like a courier app. */
+function formatTracking(order: any) {
+  if (!order.trackingNumber) return null;
+  const number = String(order.trackingNumber).trim().toUpperCase();
+  const events = ((order.shipmentEvents ?? []) as any[])
+    .filter((event) => event.trackingNumber === number)
+    .map((event) => ({
+      at: event.occurredAt,
+      milestone: event.milestone,
+      description: event.description,
+      location: event.location,
+    }));
+  return {
+    carrier: order.courierName || "UPS",
+    trackingNumber: order.trackingNumber,
+    trackingUrl: order.trackingUrl,
+    estimatedDelivery: order.status === "DELIVERED" ? null : order.estimatedDeliveryAt ?? null,
+    shippedAt: order.shippedAt ?? null,
+    deliveredAt: order.deliveredAt ?? null,
+    events,
   };
 }
 
@@ -1140,6 +1165,7 @@ export async function getOrderById(orderId: string, userId?: string) {
       refunds: { orderBy: { createdAt: "desc" } },
       shippingLabels: { orderBy: { createdAt: "desc" } },
       statusHistory: { orderBy: { createdAt: "desc" } },
+      shipmentEvents: { orderBy: { occurredAt: "desc" } },
     },
   });
   if (!order) throw new Error("Order not found");
@@ -3031,7 +3057,57 @@ async function finalizeProductOrderPayment(paymentIntent: Stripe.PaymentIntent, 
     throw new Error("Order payment could not be finalized");
   }
 
+  // Runs once per order: only the request that claimed the payment above gets here.
+  void sendPaidOrderEmails(order.id);
+
   return { message: "Order payment confirmed", alreadyConfirmed: false, order: await getOrderById(order.id, userId) };
+}
+
+const SHIPPING_METHOD_NAMES: Record<string, string> = {
+  GROUND: "UPS Ground",
+  FREE_GROUND: "UPS Ground (free)",
+  SECOND_DAY_AIR: "UPS 2nd Day Air",
+  NEXT_DAY_AIR: "UPS Next Day Air",
+  FREE_NEXT_DAY_AIR: "UPS Next Day Air (free)",
+  UPS_WORLDWIDE_SAVER: "UPS Worldwide Saver",
+};
+
+/** Receipt to the customer and an alert to the shop staff. Failures are logged, never thrown. */
+export async function sendPaidOrderEmails(orderId: string) {
+  try {
+    const order = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
+    if (!order) return;
+    const data: emailService.OrderEmailData = {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      customerEmail: order.customerEmail,
+      customerPhone: order.customerPhone,
+      items: order.items.map((item) => ({
+        name: item.productName,
+        variant: item.variantLabel && item.variantLabel !== "Default" ? item.variantLabel : null,
+        sku: item.sku,
+        quantity: item.quantity,
+        lineTotalUsd: item.lineTotalCents / 100,
+      })),
+      subtotalUsd: order.subtotalCents / 100,
+      shippingUsd: order.shippingFeeCents / 100,
+      taxUsd: order.taxCents / 100,
+      creditUsd: order.creditAppliedCents / 100,
+      totalUsd: order.totalAmountCents / 100,
+      shippingMethod: order.shippingMethod ? SHIPPING_METHOD_NAMES[order.shippingMethod] ?? null : null,
+      addressLines: [
+        order.shippingAddress1,
+        order.shippingAddress2,
+        [order.shippingCity, order.shippingState, order.shippingZipCode].filter(Boolean).join(", "),
+        order.shippingCountry,
+      ].filter((line): line is string => Boolean(line && line.trim())),
+      paidAt: order.paidAt ?? new Date(),
+    };
+    await Promise.all([emailService.sendOrderConfirmationEmail(data), emailService.sendNewOrderAlertEmail(data)]);
+  } catch (error) {
+    console.error("Failed to send paid order emails:", error);
+  }
 }
 
 export async function confirmProductOrderPayment(userId: string, paymentIntentId: string) {

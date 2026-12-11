@@ -522,3 +522,210 @@ export async function sendInvoiceEmail(data: InvoiceEmailData): Promise<boolean>
     return false;
   }
 }
+
+export interface OrderEmailData {
+  orderId: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string | null;
+  items: { name: string; variant: string | null; sku: string | null; quantity: number; lineTotalUsd: number }[];
+  subtotalUsd: number;
+  shippingUsd: number;
+  taxUsd: number;
+  creditUsd: number;
+  totalUsd: number;
+  shippingMethod: string | null;
+  addressLines: string[];
+  paidAt: Date;
+}
+
+function orderTableHtml(data: OrderEmailData) {
+  const rows = data.items
+    .map((item) => {
+      const name = escapeEmailHtml(item.name) + (item.variant ? ` <span style="color:#5f6b82">(${escapeEmailHtml(item.variant)})</span>` : "");
+      return `<tr><td style="padding:6px 0">${name} × ${item.quantity}</td><td style="padding:6px 0;text-align:right">${usd(item.lineTotalUsd)}</td></tr>`;
+    })
+    .join("");
+  const line = (label: string, value: string, bold = false) =>
+    `<tr><td style="padding:6px 0;${bold ? "font-weight:bold;border-top:1px solid #e1e5ec" : "color:#5f6b82"}">${label}</td><td style="padding:6px 0;text-align:right;${bold ? "font-weight:bold;border-top:1px solid #e1e5ec" : ""}">${value}</td></tr>`;
+  return `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:16px 0;border-top:1px solid #e1e5ec;border-bottom:1px solid #e1e5ec">
+    ${rows}
+    ${line("Subtotal", usd(data.subtotalUsd))}
+    ${line(`Shipping${data.shippingMethod ? ` (${escapeEmailHtml(data.shippingMethod)})` : ""}`, usd(data.shippingUsd))}
+    ${data.taxUsd > 0 ? line("Tax", usd(data.taxUsd)) : ""}
+    ${data.creditUsd > 0 ? line("Credit applied", `−${usd(data.creditUsd)}`) : ""}
+    ${line("Total", usd(data.totalUsd), true)}
+  </table>`;
+}
+
+function addressHtml(lines: string[]) {
+  return lines.length ? lines.map(escapeEmailHtml).join("<br>") : "No shipping address";
+}
+
+/** Order alert addresses from ORDER_ALERT_EMAILS (comma separated). */
+export function orderAlertRecipients(): string[] {
+  return (process.env.ORDER_ALERT_EMAILS || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+}
+
+/** Tells the shop staff that an order was paid and needs packing. */
+export async function sendNewOrderAlertEmail(data: OrderEmailData): Promise<boolean> {
+  const to = orderAlertRecipients();
+  if (!to.length) return false;
+  const adminUrl = (process.env.ADMIN_URL || "").replace(/\/+$/, "");
+  const when = data.paidAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Los_Angeles" });
+
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
+    console.log(`\n========== NEW ORDER ALERT ==========\nTo: ${to.join(", ")}\nOrder: ${data.orderNumber}  Total: ${usd(data.totalUsd)}\n=====================================\n`);
+    return true;
+  }
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      to,
+      subject: `New order ${data.orderNumber} · ${usd(data.totalUsd)} · ${data.customerName}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #0e1a33;">
+          <h2 style="color: #16305c; margin-bottom: 4px;">New paid order</h2>
+          <p style="margin-top: 0; color: #5f6b82;">${escapeEmailHtml(data.orderNumber)} · paid ${escapeEmailHtml(when)} (Pacific)</p>
+          <p><strong>${escapeEmailHtml(data.customerName)}</strong><br>
+            ${escapeEmailHtml(data.customerEmail)}${data.customerPhone ? `<br>${escapeEmailHtml(data.customerPhone)}` : ""}</p>
+          ${orderTableHtml(data)}
+          <p style="margin-bottom:4px"><strong>Ship to</strong></p>
+          <p style="margin-top:0">${addressHtml(data.addressLines)}</p>
+          <p style="background:#f4f6fa;padding:12px 16px;border-radius:6px;font-size:14px">
+            Next: open the order in the admin, check it and press <strong>Verify</strong>, then
+            <strong>Generate UPS label</strong> and print the packing slip and label for packing.
+          </p>
+          ${adminUrl ? `<p style="text-align:center;margin:24px 0"><a href="${adminUrl}/orders" style="background:#16305c;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block">Open Orders</a></p>` : ""}
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to send new order alert email:", error);
+    return false;
+  }
+}
+
+/** The customer's receipt once the payment went through. */
+export async function sendOrderConfirmationEmail(data: OrderEmailData): Promise<boolean> {
+  const storeUrl = (process.env.STORE_URL || "").replace(/\/+$/, "");
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
+    console.log(`\n========== ORDER CONFIRMATION ==========\nTo: ${data.customerEmail}\nOrder: ${data.orderNumber}  Total: ${usd(data.totalUsd)}\n========================================\n`);
+    return true;
+  }
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      to: data.customerEmail,
+      subject: `Thank you for your order ${data.orderNumber}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #0e1a33;">
+          <h2 style="color: #16305c;">Thank you for your order</h2>
+          <p>Hi ${escapeEmailHtml(data.customerName)},</p>
+          <p>We received your payment for order <strong>${escapeEmailHtml(data.orderNumber)}</strong>. Our team is preparing it now.
+            We will let you know when it ships, with a UPS tracking number.</p>
+          ${orderTableHtml(data)}
+          <p style="margin-bottom:4px"><strong>Shipping to</strong></p>
+          <p style="margin-top:0">${addressHtml(data.addressLines)}</p>
+          ${storeUrl ? `<p style="text-align:center;margin:24px 0"><a href="${storeUrl}/orders/${encodeURIComponent(data.orderId)}" style="background:#c8102e;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block">View your order</a></p>` : ""}
+          <p style="color:#5f6b82;font-size:13px">You can also follow your order in the Hans Biomed app under Orders.</p>
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to send order confirmation email:", error);
+    return false;
+  }
+}
+
+export type ShipmentUpdateKind = "shipped" | "out_for_delivery" | "delivered" | "exception";
+
+export interface ShipmentUpdateEmailData {
+  kind: ShipmentUpdateKind;
+  to: string;
+  customerName: string;
+  orderId: string;
+  orderNumber: string;
+  trackingNumber: string;
+  trackingUrl: string | null;
+  description: string | null;
+  location: string | null;
+  occurredAt: Date | null;
+  estimatedDelivery: Date | null;
+}
+
+const SHIPMENT_COPY: Record<ShipmentUpdateKind, { subject: (n: string) => string; heading: string; lead: string }> = {
+  shipped: {
+    subject: (n) => `Your order ${n} is on its way`,
+    heading: "Your order is on its way",
+    lead: "UPS has your parcel. You can follow every step of the trip below.",
+  },
+  out_for_delivery: {
+    subject: (n) => `Your order ${n} is out for delivery`,
+    heading: "Out for delivery today",
+    lead: "Your parcel is on the UPS truck and should arrive today.",
+  },
+  delivered: {
+    subject: (n) => `Your order ${n} was delivered`,
+    heading: "Your order was delivered",
+    lead: "UPS reports that your parcel was delivered.",
+  },
+  exception: {
+    subject: (n) => `Delivery update for your order ${n}`,
+    heading: "There is an update on your delivery",
+    lead: "UPS reported a problem with the delivery. Our team can see it too.",
+  },
+};
+
+/** Tells the customer where their parcel is at the key moments of the trip. */
+export async function sendShipmentUpdateEmail(data: ShipmentUpdateEmailData): Promise<boolean> {
+  const copy = SHIPMENT_COPY[data.kind];
+  const storeUrl = (process.env.STORE_URL || "").replace(/\/+$/, "");
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
+    console.log(`\n========== SHIPMENT UPDATE (${data.kind}) ==========\nTo: ${data.to}\nOrder: ${data.orderNumber}\n==================================================\n`);
+    return true;
+  }
+  const when = data.occurredAt
+    ? data.occurredAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Los_Angeles" }) + " (Pacific)"
+    : null;
+  const eta =
+    data.estimatedDelivery && data.kind !== "delivered"
+      ? data.estimatedDelivery.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })
+      : null;
+  const latest = data.description
+    ? `<p style="margin:16px 0;padding:12px 16px;background:#f4f6fa;border-radius:6px;font-size:14px">
+         <strong>${escapeEmailHtml(data.description)}</strong>${data.location ? ` · ${escapeEmailHtml(data.location)}` : ""}
+         ${when ? `<br><span style="color:#5f6b82;font-size:13px">${escapeEmailHtml(when)}</span>` : ""}
+       </p>`
+    : "";
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      to: data.to,
+      subject: copy.subject(data.orderNumber),
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #0e1a33;">
+          <h2 style="color: #16305c;">${copy.heading}</h2>
+          <p>Hi ${escapeEmailHtml(data.customerName)},</p>
+          <p>${copy.lead}</p>
+          ${latest}
+          <p style="font-size:14px">Order <strong>${escapeEmailHtml(data.orderNumber)}</strong><br>
+            UPS tracking <strong style="font-family:monospace">${escapeEmailHtml(data.trackingNumber)}</strong>
+            ${eta ? `<br>Expected delivery: <strong>${escapeEmailHtml(eta)}</strong>` : ""}</p>
+          ${storeUrl ? `<p style="text-align:center;margin:24px 0"><a href="${storeUrl}/orders/${encodeURIComponent(data.orderId)}" style="background:#c8102e;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block">Track your order</a></p>` : ""}
+          ${data.trackingUrl ? `<p style="color:#5f6b82;font-size:13px;text-align:center">Or follow it on <a href="${data.trackingUrl}" style="color:#16305c">ups.com</a>.</p>` : ""}
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to send shipment update email:", error);
+    return false;
+  }
+}

@@ -139,6 +139,15 @@ if ! DATABASE_URL="$COPY_URL" npx prisma migrate deploy; then
   echo "Copy schema matches this checkout."
 fi
 
+# 5. The server holds LIVE Stripe price IDs. With a local test key, point products at the
+#    matching TEST-mode prices (prisma/data/all_products_test.json) so checkout works locally.
+LOCAL_STRIPE_KEY="$(grep -hE '^STRIPE_SECRET_KEY=' .env.local .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+if [[ "$LOCAL_STRIPE_KEY" == sk_test_* ]]; then
+  echo "Switching product prices to Stripe test mode."
+  DATABASE_URL="$COPY_URL" LOCAL_DB="$LOCAL_DB" node scripts/use-test-prices.cjs --apply \
+    || echo "db-pull: test prices were not applied; local checkout will fail until they are." >&2
+fi
+
 if [[ "$USE_COPY" == "1" ]]; then
   # .env.local is git-ignored and is read before .env, so it overrides DATABASE_URL.
   touch .env.local

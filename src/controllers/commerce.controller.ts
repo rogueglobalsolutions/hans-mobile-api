@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import * as commerceService from "../services/commerce.service";
+import { refreshOrderTracking } from "../services/upsTrackingSync.service";
 import { sanitizeError } from "../utils/errors";
 
 function num(value: unknown) {
@@ -306,6 +307,16 @@ export async function updateOrderTracking(req: Request, res: Response) {
     res.json({ success: true, data });
   } catch (err) {
     sendError(res, err, "updateCommerceOrder", 400);
+  }
+}
+
+export async function refreshUpsTracking(req: Request, res: Response) {
+  try {
+    const outcome = await refreshOrderTracking(param(req.params.id));
+    const data = await commerceService.getAdminOrderById(param(req.params.id));
+    res.json({ success: true, data, tracking: { state: outcome.ups.state, description: outcome.ups.description, changed: outcome.changed } });
+  } catch (err) {
+    sendError(res, err, "refreshUpsTracking", 400);
   }
 }
 

@@ -36,6 +36,7 @@ import { notificationRoutes, cartRoutes, favoriteRoutes } from "./routes/member.
 import { enforceTrainingPaymentDeadlines } from "./services/trainingLifecycle.service";
 import { finalizeClosedContestWeeks } from "./services/contestWeek.service";
 import { removeOrphanChatImages } from "./services/chat.service";
+import { syncUpsTracking } from "./services/upsTrackingSync.service";
 
 const app = express();
 const server = http.createServer(app);
@@ -125,6 +126,9 @@ server.listen(PORT, () => {
     });
     finalizeClosedContestWeeks().catch((error) => {
       console.error("Failed to finalize closed contest weeks:", error);
+    });
+    syncUpsTracking().catch((error) => {
+      console.error("Failed to sync UPS tracking:", error);
     });
   }, 60 * 60 * 1000);
   deadlineTimer.unref();

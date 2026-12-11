@@ -104,6 +104,7 @@ router.get("/commerce/orders", commerceController.getAdminOrders);
 router.get("/commerce/orders/:id", commerceController.getAdminOrderById);
 router.patch("/commerce/orders/:id/status", commerceController.updateOrderStatus);
 router.patch("/commerce/orders/:id/tracking", commerceController.updateOrderTracking);
+router.post("/commerce/orders/:id/tracking/refresh", commerceController.refreshUpsTracking);
 router.post("/commerce/orders/:id/verify", commerceController.verifyOrder);
 router.post("/commerce/orders/:id/cancel", commerceController.cancelOrder);
 router.post("/commerce/orders/:id/refund", commerceController.refundOrder);

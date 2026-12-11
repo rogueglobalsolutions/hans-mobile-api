@@ -7,6 +7,7 @@ import {
   isUpsConfigured,
 } from "../config/ups";
 import { getCountries, getStatesOfCountry } from "@countrystatecity/countries";
+import { parseUpsTracking, type TrackingResult } from "./upsTracking";
 
 // UPS OAuth 2.0 "Client Credentials" grant. The token is short-lived (a few
 // hours) and shared across requests, so we cache it in memory instead of
@@ -376,4 +377,39 @@ export async function voidShipment(shipmentId: string, trackingNumber?: string |
     console.error("[ups.service] Shipment void failed:", response.status, text);
     throw new Error("Unable to void UPS shipment");
   }
+}
+
+// Tracking API: the latest scan for one package. UPS answers 404 when it has never seen the
+// number (for example a label that was printed but not yet scanned); that is "not_found".
+export async function trackPackage(trackingNumber: string): Promise<TrackingResult> {
+  if (!isUpsConfigured()) {
+    throw new Error("UPS is not configured");
+  }
+  const number = trackingNumber.trim().toUpperCase();
+  const token = await getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(
+      `${UPS_BASE_URL}/api/track/v1/details/${encodeURIComponent(number)}?locale=en_US&returnSignature=false`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          transId: `hans-${Date.now()}`,
+          transactionSrc: "hans-mobile",
+        },
+      },
+    );
+  } catch (error) {
+    console.error("[ups.service] Tracking request failed:", error);
+    throw new Error("Unable to reach UPS");
+  }
+  if (response.status === 404) {
+    return { state: "not_found", description: "UPS has no tracking information yet", occurredAt: null };
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    console.error("[ups.service] Tracking failed:", response.status, text.slice(0, 500));
+    throw new Error("UPS tracking is unavailable right now");
+  }
+  return parseUpsTracking(await response.json());
 }
