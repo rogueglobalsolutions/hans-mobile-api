@@ -44,7 +44,7 @@ ALTER TABLE "CollectionProduct" ADD CONSTRAINT "CollectionProduct_productId_fkey
 
 -- Keep today's collections: one automatic "Vendor is X" collection per vendor in use.
 INSERT INTO "Collection" ("id", "title", "slug", "ruleVendor", "updatedAt")
-SELECT gen_random_uuid()::text,
+SELECT md5(random()::text || clock_timestamp()::text || v."vendor"),
        v."vendor",
        trim(both '-' from lower(regexp_replace(v."vendor", '[^a-zA-Z0-9]+', '-', 'g'))) || '-' || substr(md5(v."vendor"), 1, 6),
        v."vendor",

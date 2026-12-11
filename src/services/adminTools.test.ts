@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CollectionError, parseCollectionInput } from "./collection.service";
+import { CollectionError, parseCollectionInput } from "./collection.validation";
 import { CustomerAdminError, parseCreditAdjustment, parseCustomerFields } from "./adminCustomer.service";
 
 test("collection input needs a title on create and dedupes product ids", () => {
