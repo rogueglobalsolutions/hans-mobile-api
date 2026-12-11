@@ -9,6 +9,7 @@ import * as commerceController from "../controllers/commerce.controller";
 import * as trainingLifecycleController from "../controllers/trainingLifecycle.controller";
 import * as memberController from "../controllers/member.controller";
 import * as adminDashboardController from "../controllers/adminDashboard.controller";
+import * as adminTools from "../controllers/adminTools.controller";
 import { authenticateToken, requireRole } from "../middleware/auth";
 import { Role } from "../generated/prisma/enums";
 import { uploadTrainingBg, uploadTrainingDocs, uploadProductImage } from "../middleware/upload";
@@ -129,11 +130,23 @@ router.patch("/commerce/products/:id/stock", commerceController.updateProductSto
 router.patch("/commerce/products/:id/variants/:variantId/stock", commerceController.updateProductVariantStock);
 router.patch("/commerce/products/:id/variants/:variantId/price", commerceController.updateProductVariantPrice);
 
-router.get("/commerce/collections", commerceController.getCollections);
+router.get("/commerce/collections", adminTools.listCollections);
+router.get("/commerce/collections/vendors", adminTools.listVendors);
+router.post("/commerce/collections", adminTools.createCollection);
+router.get("/commerce/collections/:id", adminTools.getCollection);
+router.patch("/commerce/collections/:id", adminTools.updateCollection);
+router.delete("/commerce/collections/:id", adminTools.deleteCollection);
 router.get("/commerce/inventory", commerceController.getInventory);
 
 router.get("/commerce/customers", commerceController.getCustomers);
+router.post("/commerce/customers", adminTools.createCustomer);
 router.get("/commerce/customers/:id", commerceController.getCustomerById);
+router.get("/commerce/customers/:id/account", adminTools.getCustomerAccount);
+router.patch("/commerce/customers/:id", adminTools.updateCustomer);
+router.patch("/commerce/customers/:id/role", adminTools.changeCustomerRole);
+router.post("/commerce/customers/:id/suspend", adminTools.suspendCustomer);
+router.post("/commerce/customers/:id/reactivate", adminTools.reactivateCustomer);
+router.post("/commerce/customers/:id/credits", adminTools.adjustCustomerCredits);
 
 router.get("/commerce/reports/revenue", commerceController.getRevenueSummary);
 router.get("/commerce/reports/financial-summary", commerceController.getFinancialSummary);

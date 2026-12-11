@@ -7,6 +7,7 @@ import { UPS_DEFAULT_PACKAGE_WEIGHT_LBS } from "../config/ups";
 import * as upsService from "./ups.service";
 import { sendToUsers } from "./push.service";
 import { shippingFeeCents as calculateShippingFeeCents } from "./shippingPolicy";
+import { listShippingAddresses } from "./shippingAddress.service";
 import {
   getSpendableCreditBalance,
   getUserCreditSummary,
@@ -1008,40 +1009,7 @@ export async function getLowStockProducts(threshold = 5) {
   return products.map(formatProduct);
 }
 
-/**
- * Vendor-based automated collections — same mechanism as a Shopify smart collection
- * ("Vendor is X"), just computed live from the Product table instead of a stored rule.
- * There's no separate Collection model; membership always reflects current products,
- * so a newly added product with a matching vendor shows up automatically.
- */
-export async function getVendorCollections() {
-  const grouped = await prisma.product.groupBy({
-    by: ["vendor"],
-    where: { vendor: { not: null } },
-    _count: { _all: true },
-  });
-
-  const collections = await Promise.all(
-    grouped
-      .filter((g): g is typeof g & { vendor: string } => !!g.vendor)
-      .map(async (g) => {
-        const sample = await prisma.product.findFirst({
-          where: { vendor: g.vendor },
-          orderBy: { createdAt: "asc" },
-          include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } },
-        });
-        return {
-          id: g.vendor,
-          title: g.vendor,
-          productCount: g._count._all,
-          condition: `Vendor is ${g.vendor}`,
-          imageUrl: sample ? formatProduct(sample).imageUrl : null,
-        };
-      }),
-  );
-
-  return collections.sort((a, b) => b.productCount - a.productCount);
-}
+// Collections live in collection.service.ts (stored, admin-editable).
 
 // Product.stockQty is available-to-sell stock and is deducted when payment clears.
 // Committed units remain physically on hand until fulfillment, so on-hand stock is
@@ -2527,9 +2495,10 @@ async function prepareProductOrder(userId: string, input: CreateOrderIntentInput
 }
 
 export async function getProductCheckoutProfile(userId: string) {
-  const [creditSummary, user] = await Promise.all([
+  const [creditSummary, user, savedAddresses] = await Promise.all([
     getUserCreditSummary(userId),
     prisma.user.findUnique({ where: { id: userId } }),
+    listShippingAddresses(userId),
   ]);
   if (!user) throw new Error("User not found");
 
@@ -2538,6 +2507,8 @@ export async function getProductCheckoutProfile(userId: string) {
     customerPhone: user.phoneNumber,
     creditBalance: creditSummary.currentBalance,
     nextCreditExpirationAt: creditSummary.nextExpirationAt,
+    // Extra addresses the customer saved; shippingAddress below (sign-up address) stays the default.
+    savedAddresses,
     shippingAddress: {
       address1: user.practiceAddressLine1 ?? user.address ?? "",
       address2: user.practiceAddressLine2 ?? "",

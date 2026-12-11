@@ -200,6 +200,7 @@ export async function getMedUserById(userId: string) {
       fullName: true,
       email: true,
       phoneNumber: true,
+      role: true,
       medicalLicenseNumber: true,
       idDocumentFrontPath: true,
       idDocumentBackPath: true,
@@ -234,7 +235,8 @@ export async function getMedUserById(userId: string) {
     throw new Error("User not found");
   }
 
-  if (user.accountStatus === "ACTIVE" && !user.hasSubmittedVerification) {
+  // A MED account an admin approved without documents is still a MED user.
+  if (user.role !== Role.MED) {
     throw new Error("User is not a MED user");
   }
 

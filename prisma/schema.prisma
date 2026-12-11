@@ -103,6 +103,8 @@ enum CreditTransactionType {
   RESTORED // Previously spent credit returned after an order refund
   SPENT // Credit deducted — e.g. store purchase
   EXPIRED
+  ADMIN_ADDED // Added by an admin by hand; description holds the reason
+  ADMIN_REMOVED // Removed by an admin by hand; description holds the reason
 }
 
 enum ProductStatus {
@@ -186,6 +188,7 @@ model User {
   password                 String
   role                     Role                    @default(USER)
   accountStatus            AccountStatus           @default(ACTIVE)
+  suspendedFromStatus      AccountStatus? // Status to return to when an admin lifts a suspension
   hasSubmittedVerification Boolean                 @default(false)
   medicalLicenseNumber     String?
   idDocumentFrontPath      String?
@@ -235,6 +238,7 @@ model User {
   verifiedCommerceOrders   Order[]                 @relation("CommerceOrderVerifier")
   commerceStatusUpdates    OrderStatusHistory[]    @relation("CommerceStatusUpdatedBy")
   orderNotes               OrderNote[]             @relation("OrderNoteAuthor")
+  shippingAddresses        ShippingAddress[]
   commerceRefundRequests   OrderRefund[]           @relation("CommerceRefundRequester")
   shippingLabelRequests    ShippingLabel[]         @relation("ShippingLabelRequester")
   stockAdjustments         StockAuditLog[]         @relation("StockAdjustedBy")
@@ -478,6 +482,7 @@ model Product {
   orderItems           OrderItem[]
   stockAuditLogs       StockAuditLog[]
   favorites            Favorite[]
+  collections          CollectionProduct[]
   creditEligible       Boolean          @default(false)
 
   @@index([status])
@@ -723,6 +728,50 @@ model OrderNote {
 
   @@index([orderId, createdAt])
   @@index([authorId])
+}
+
+// Extra delivery addresses a customer saves for checkout. The address given at sign-up (practice
+// address, else personal address) stays on User and is always the default.
+model ShippingAddress {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String?
+  address1  String
+  address2  String?
+  city      String
+  state     String
+  zipCode   String
+  country   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+/// A product group admins manage. With ruleVendor set it is automatic ("Vendor is X")
+/// and always reflects current products; without it, products are picked by hand.
+model Collection {
+  id          String              @id @default(uuid())
+  title       String
+  slug        String              @unique
+  description String?
+  ruleVendor  String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  products    CollectionProduct[]
+}
+
+model CollectionProduct {
+  collectionId String
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  position     Int        @default(0)
+  createdAt    DateTime   @default(now())
+
+  @@id([collectionId, productId])
+  @@index([productId])
 }
 
 model OrderRefund {

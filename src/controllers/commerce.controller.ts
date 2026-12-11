@@ -215,15 +215,6 @@ export async function getLowStockProducts(req: Request, res: Response) {
   }
 }
 
-export async function getCollections(req: Request, res: Response) {
-  try {
-    const data = await commerceService.getVendorCollections();
-    res.json({ success: true, data });
-  } catch (err) {
-    sendError(res, err, "getCommerceCollections");
-  }
-}
-
 export async function getInventory(req: Request, res: Response) {
   try {
     const data = await commerceService.getInventory();
