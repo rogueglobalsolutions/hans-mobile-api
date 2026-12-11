@@ -1,6 +1,7 @@
 import prisma from "../config/prisma";
 import { formatProduct } from "./commerce.service";
 import { CommercePaymentStatus, ProductStatus } from "../generated/prisma/enums";
+import { brandSlot, HERO_SLOTS } from "./storeHome.validation";
 
 /**
  * Public data for the web store's pages, readable without signing in.
@@ -32,7 +33,10 @@ export interface StorefrontProduct {
 export interface StorefrontBrand {
   name: string;
   productCount: number;
+  /** The photo picked in the admin (Store home), else the first product's photo. */
   imageUrl: string | null;
+  /** The first product's photo. */
+  defaultImageUrl: string | null;
 }
 
 export interface Storefront {
@@ -40,6 +44,8 @@ export interface Storefront {
   brands: StorefrontBrand[];
   bestSellerIds: string[];
   onSaleIds: string[];
+  /** The hero's three photos picked in the admin; null = the store's built-in photo. */
+  heroImages: (string | null)[];
 }
 
 function toStorefrontProduct(product: any): StorefrontProduct {
@@ -80,13 +86,18 @@ async function loadStorefront(): Promise<Storefront> {
   });
   const products = rows.map(toStorefrontProduct);
 
+  const picked = new Map((await prisma.storeHomeImage.findMany()).map((row) => [row.slot, row.imageUrl]));
+
   const brandMap = new Map<string, StorefrontBrand>();
   for (const product of products) {
     if (!product.brand) continue;
-    const brand = brandMap.get(product.brand) ?? { name: product.brand, productCount: 0, imageUrl: null };
+    const brand = brandMap.get(product.brand) ?? { name: product.brand, productCount: 0, imageUrl: null, defaultImageUrl: null };
     brand.productCount += 1;
-    brand.imageUrl ??= product.imageUrl;
+    brand.defaultImageUrl ??= product.imageUrl;
     brandMap.set(product.brand, brand);
+  }
+  for (const brand of brandMap.values()) {
+    brand.imageUrl = picked.get(brandSlot(brand.name)) ?? brand.defaultImageUrl;
   }
 
   const since = new Date(Date.now() - BEST_SELLER_DAYS * 24 * 60 * 60 * 1000);
@@ -113,7 +124,13 @@ async function loadStorefront(): Promise<Storefront> {
     brands: [...brandMap.values()].sort((a, b) => b.productCount - a.productCount),
     bestSellerIds,
     onSaleIds: products.filter((product) => product.onSale).map((product) => product.id),
+    heroImages: HERO_SLOTS.map((hero) => picked.get(hero.slot) ?? null),
   };
+}
+
+/** Drops the cached storefront so an admin change shows on the next page load. */
+export function clearStorefrontCache() {
+  cached = null;
 }
 
 let cached: { at: number; data: Promise<Storefront> } | null = null;

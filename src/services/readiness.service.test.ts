@@ -5,7 +5,9 @@ import test from "node:test";
 import { applicationSchemaQueries, checkDatabaseReadiness, schemaReadinessQueries } from "./readiness.service";
 
 test("readiness covers every generated model and the previously missing fields", () => {
-  assert.equal(applicationSchemaQueries.length, 43);
+  assert.equal(applicationSchemaQueries.length, 45);
+  assert.ok(applicationSchemaQueries.some((query) => query.includes('"public"."Banner"')));
+  assert.ok(applicationSchemaQueries.some((query) => query.includes('"public"."StoreHomeImage"')));
   assert.ok(applicationSchemaQueries.some((query) => query.includes('"public"."Collection"')));
   assert.ok(applicationSchemaQueries.some((query) => query.includes('"public"."CollectionProduct"')));
   assert.ok(applicationSchemaQueries.some((query) => query.includes('"public"."OrderNote"')));

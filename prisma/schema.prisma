@@ -1024,6 +1024,39 @@ model AdSlide {
   @@index([adConfigId])
 }
 
+// ─── Banners ──────────────────────────────────────────────────────────────────
+
+/// A promotional banner admins manage, shown on the web store home and/or the app home.
+/// Live when isActive and now is within [startsAt, endsAt) (either end optional).
+model Banner {
+  id          String    @id @default(uuid())
+  title       String // Shown on the banner when showTitle, and always used as its alt text
+  subtitle    String?
+  showTitle   Boolean   @default(true)
+  imageUrl    String // uploads/ads/banner_*.jpg
+  linkUrl     String? // "/shop?brand=MINT" (inside the store) or https://…
+  linkLabel   String?
+  showInStore Boolean   @default(true)
+  showInApp   Boolean   @default(true)
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+/// A photo the admin picked for one spot on the web store home page. No row = the store's
+/// built-in photo. Slots: "hero-1", "hero-2", "hero-3" (the hero's stacked photos) and
+/// "brand:<name>" (that brand's card and round tile).
+model StoreHomeImage {
+  slot      String   @id
+  imageUrl  String // uploads/ads/home_*.jpg, cropped to the slot's shape
+  updatedAt DateTime @updatedAt
+}
+
 // ─── Discount Codes ───────────────────────────────────────────────────────────
 
 enum DiscountType {

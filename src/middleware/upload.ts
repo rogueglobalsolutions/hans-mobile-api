@@ -254,6 +254,18 @@ export const uploadAdImage = multer({
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
 });
 
+// Banner photos are wide and often come straight from a designer, so they get more room;
+// the controller re-encodes them to a smaller JPEG in the same public folder.
+export const uploadBannerImage = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, adsDir),
+    filename: (_req, file, cb) =>
+      cb(null, `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${path.extname(file.originalname)}`),
+  }),
+  fileFilter: imageFileFilter,
+  limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB
+});
+
 // ─── Chat images ──────────────────────────────────────────────────────────────
 
 const chatImagesDir = path.join(process.cwd(), "uploads", "chat");

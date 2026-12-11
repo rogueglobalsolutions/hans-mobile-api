@@ -385,6 +385,7 @@ function formatOrderDetail(order: any) {
       quantity: item.quantity,
       unitPrice: toDollars(item.unitPriceCents),
       lineTotal: toDollars(item.lineTotalCents),
+      imageUrl: item.product ? formatProduct(item.product).imageUrl : null,
     })),
     refunds: order.refunds ?? [],
     shippingLabels: order.shippingLabels ?? [],
@@ -483,7 +484,7 @@ export async function getAdminDashboard() {
       id: product.id,
       name: product.name,
       stockQty: product.stockQty,
-      imageUrl: product.imageUrl || product.images[0]?.url || undefined,
+      imageUrl: formatProduct(product).imageUrl ?? undefined,
     })),
     recentOrders: recentOrders.map((order) => ({
       ...formatOrderSummary(order),
@@ -1133,7 +1134,9 @@ export async function getOrderById(orderId: string, userId?: string) {
   const order = await prisma.order.findFirst({
     where: { id: orderId, ...(userId ? { userId } : {}) },
     include: {
-      items: true,
+      // The product (and its first photo) so each line can show a picture. A deleted product
+      // leaves productId null, and that line simply has no photo.
+      items: { include: { product: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } } } },
       refunds: { orderBy: { createdAt: "desc" } },
       shippingLabels: { orderBy: { createdAt: "desc" } },
       statusHistory: { orderBy: { createdAt: "desc" } },
@@ -2032,7 +2035,8 @@ export async function getTopProducts(input: { sortBy?: "quantity" | "revenue"; l
     const current = grouped.get(key) ?? {
       productId: item.productId,
       productName: item.productName,
-      imageUrl: item.product?.imageUrl || item.product?.images[0]?.url || undefined,
+      // Same photo lookup as the product list (covers photos stored as an asset folder).
+      imageUrl: item.product ? formatProduct(item.product).imageUrl ?? undefined : undefined,
       quantitySold: 0,
       totalRevenue: 0,
       category: item.product?.category ?? "",

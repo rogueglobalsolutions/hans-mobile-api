@@ -10,9 +10,11 @@ import * as trainingLifecycleController from "../controllers/trainingLifecycle.c
 import * as memberController from "../controllers/member.controller";
 import * as adminDashboardController from "../controllers/adminDashboard.controller";
 import * as adminTools from "../controllers/adminTools.controller";
+import * as bannerController from "../controllers/banner.controller";
+import * as storeHomeController from "../controllers/storeHome.controller";
 import { authenticateToken, requireRole } from "../middleware/auth";
 import { Role } from "../generated/prisma/enums";
-import { uploadTrainingBg, uploadTrainingDocs, uploadProductImage } from "../middleware/upload";
+import { uploadTrainingBg, uploadTrainingDocs, uploadProductImage, uploadBannerImage } from "../middleware/upload";
 
 const router = Router();
 
@@ -153,6 +155,20 @@ router.get("/commerce/reports/financial-summary", commerceController.getFinancia
 router.get("/commerce/reports/sales", commerceController.getSalesReport);
 router.get("/commerce/reports/orders-breakdown", commerceController.getOrdersBreakdown);
 router.get("/commerce/reports/top-products", commerceController.getTopProducts);
+
+// ─── Banners (web store and app home) ─────────────────────────────────────────
+
+router.get("/banners", bannerController.list);
+router.post("/banners", bannerController.create);
+router.post("/banners/upload", uploadBannerImage.single("file"), bannerController.uploadImage);
+router.put("/banners/order", bannerController.reorder);
+router.patch("/banners/:id", bannerController.update);
+router.delete("/banners/:id", bannerController.remove);
+
+// Web store home photos (hero + brand photos). :slot is "hero-1".."hero-3" or "brand:<name>" (URL-encoded).
+router.get("/store-home", storeHomeController.getSettings);
+router.post("/store-home/:slot/image", uploadBannerImage.single("file"), storeHomeController.uploadSlotImage);
+router.delete("/store-home/:slot/image", storeHomeController.resetSlot);
 
 // ─── Push notifications & carts ───────────────────────────────────────────────
 
