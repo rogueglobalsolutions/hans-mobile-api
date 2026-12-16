@@ -123,6 +123,8 @@ export async function createProduct(req: Request, res: Response) {
       fdaCleared: bool(req.body.fdaCleared),
       securePackaging: bool(req.body.securePackaging),
       creditEligible: bool(req.body.creditEligible),
+      maxPerOrder: req.body.maxPerOrder ?? null,
+      excludeFromDiscounts: bool(req.body.excludeFromDiscounts),
       variants,
     });
     res.status(201).json({ success: true, data });
@@ -581,6 +583,15 @@ export async function quoteProductOrder(req: Request, res: Response) {
     res.json({ success: true, data });
   } catch (err) {
     sendError(res, err, "quoteProductOrder", 400);
+  }
+}
+
+export async function checkShippingAddress(req: Request, res: Response) {
+  try {
+    const data = await commerceService.checkShippingAddress(req.body ?? {});
+    res.json({ success: true, data });
+  } catch (err) {
+    sendError(res, err, "checkShippingAddress", 400);
   }
 }
 

@@ -15,6 +15,7 @@ router.get("/addresses", shippingAddressController.list);
 router.post("/addresses", shippingAddressController.create);
 router.patch("/addresses/:id", shippingAddressController.update);
 router.delete("/addresses/:id", shippingAddressController.remove);
+router.post("/address-check", commerceController.checkShippingAddress);
 router.post("/quote", commerceController.quoteProductOrder);
 router.post("/create-intent", commerceController.createProductOrderIntent);
 router.post("/confirm", commerceController.confirmProductOrderPayment);

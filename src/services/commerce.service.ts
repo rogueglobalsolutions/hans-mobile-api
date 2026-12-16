@@ -10,6 +10,18 @@ import * as emailService from "./email.service";
 import { shippingFeeCents as calculateShippingFeeCents } from "./shippingPolicy";
 import { listShippingAddresses } from "./shippingAddress.service";
 import {
+  assertUsableForProducts,
+  DISCOUNT_CODE_EXCLUDED_ITEMS,
+  normalizeDiscountCode,
+  productDiscountCents,
+} from "./productDiscount";
+import {
+  assertPerOrderLimits,
+  discountableSubtotalCents,
+  parseMaxPerOrder,
+  type RuledLine,
+} from "./productOrderRules";
+import {
   getSpendableCreditBalance,
   getUserCreditSummary,
   releaseCreditReservation,
@@ -115,6 +127,8 @@ interface CreateOrderIntentInput {
   notes?: string;
   expectedTotalAmountCents?: number;
   applyCredits?: boolean;
+  /** Code typed at checkout; checked again when the payment intent is created. */
+  discountCode?: string;
 }
 
 const ORDER_NUMBER_PREFIX = "ORD";
@@ -295,6 +309,8 @@ export function formatProduct(product: any) {
     fda_cleared: product.fdaCleared,
     secure_packaging: product.securePackaging,
     ground_shipping_only: product.groundShippingOnly,
+    maxPerOrder: product.maxPerOrder ?? null,
+    excludeFromDiscounts: product.excludeFromDiscounts ?? false,
     stripeProductId: product.stripeProductId,
     stripeDefaultPriceId: product.stripeDefaultPriceId,
     creditEligible: product.creditEligible,
@@ -366,6 +382,8 @@ function formatOrderDetail(order: any) {
       country: order.shippingCountry,
     },
     subtotal: toDollars(order.subtotalCents),
+    discountCode: order.discountCode ?? null,
+    discount: toDollars(order.discountCents),
     shippingFee: toDollars(order.shippingFeeCents),
     tax: toDollars(order.taxCents),
     creditApplied: toDollars(order.creditAppliedCents),
@@ -641,6 +659,8 @@ interface CreateProductInput {
   fdaCleared?: boolean;
   securePackaging?: boolean;
   creditEligible?: boolean;
+  maxPerOrder?: number | null;
+  excludeFromDiscounts?: boolean;
   variants?: CreateProductVariantInput[];
 }
 
@@ -708,6 +728,8 @@ export async function createProduct(input: CreateProductInput) {
       securePackaging: input.securePackaging ?? false,
       groundShippingOnly: false,
       creditEligible: input.creditEligible ?? false,
+      maxPerOrder: parseMaxPerOrder(input.maxPerOrder),
+      excludeFromDiscounts: input.excludeFromDiscounts ?? false,
       variants: validVariants.length
         ? {
             create: validVariants.map((v) => ({
@@ -858,6 +880,10 @@ export async function updateProduct(productId: string, adminId: string, input: a
           : input.stripeDefaultPriceId !== undefined ? { stripeDefaultPriceId: input.stripeDefaultPriceId || null } : {}),
         ...(input.creditEligible !== undefined
           ? { creditEligible: input.creditEligible === true || input.creditEligible === "true" }
+          : {}),
+        ...(input.maxPerOrder !== undefined ? { maxPerOrder: parseMaxPerOrder(input.maxPerOrder) } : {}),
+        ...(input.excludeFromDiscounts !== undefined
+          ? { excludeFromDiscounts: input.excludeFromDiscounts === true || input.excludeFromDiscounts === "true" }
           : {}),
       };
 
@@ -2422,6 +2448,7 @@ async function prepareProductOrder(userId: string, input: CreateOrderIntentInput
   if (requestedItems.length === 0) throw new Error("At least one product is required");
 
   const orderItems = [];
+  const ruledLines: RuledLine[] = [];
   let subtotalCents = 0;
   let creditEligibleSubtotalCents = 0;
   let totalWeightLbs = 0;
@@ -2456,6 +2483,14 @@ async function prepareProductOrder(userId: string, input: CreateOrderIntentInput
     subtotalCents += lineTotalCents;
     if (product.creditEligible) creditEligibleSubtotalCents += lineTotalCents;
     totalWeightLbs += (product.weightLbs ?? UPS_DEFAULT_PACKAGE_WEIGHT_LBS) * quantity;
+    ruledLines.push({
+      productId: product.id,
+      productName: product.name,
+      maxPerOrder: product.maxPerOrder,
+      excludeFromDiscounts: product.excludeFromDiscounts,
+      quantity,
+      lineTotalCents,
+    });
     orderItems.push({
       productId: product.id,
       variantId: variant?.id ?? null,
@@ -2467,6 +2502,8 @@ async function prepareProductOrder(userId: string, input: CreateOrderIntentInput
       lineTotalCents,
     });
   }
+  // "Limit 2 kits per order": checked on the whole order, so several lines cannot get around it.
+  assertPerOrderLimits(ruledLines);
 
   const shippingAddress1 = input.shippingAddress1 ?? user.practiceAddressLine1 ?? user.address ?? null;
   const shippingAddress2 = input.shippingAddress2 ?? user.practiceAddressLine2 ?? null;
@@ -2491,11 +2528,24 @@ async function prepareProductOrder(userId: string, input: CreateOrderIntentInput
     totalWeightLbs,
     shippingMethod,
   );
+  // A discount code comes off the merchandise first; credits then cover what is left of it.
+  const discountCode = normalizeDiscountCode(input.discountCode);
+  let discountCents = 0;
+  if (discountCode) {
+    const rule = await prisma.discountCode.findUnique({ where: { code: discountCode } });
+    assertUsableForProducts(rule);
+    // Products "excluded from all promotions" are left out of what the code comes off.
+    const discountableCents = discountableSubtotalCents(ruledLines);
+    if (discountableCents <= 0) throw new Error(DISCOUNT_CODE_EXCLUDED_ITEMS);
+    discountCents = productDiscountCents(rule, discountableCents);
+  }
+  const merchandiseCents = subtotalCents - discountCents;
+
   let creditAppliedCents = input.applyCredits
-    ? Math.min(spendableCreditBalance * 100, creditEligibleSubtotalCents)
+    ? Math.min(spendableCreditBalance * 100, creditEligibleSubtotalCents, merchandiseCents)
     : 0;
-  const shippingFeeCents = calculateShippingFeeCents(rate.amountUsd, subtotalCents - creditAppliedCents);
-  const totalAmountCents = subtotalCents + shippingFeeCents;
+  const shippingFeeCents = calculateShippingFeeCents(rate.amountUsd, merchandiseCents - creditAppliedCents);
+  const totalAmountCents = merchandiseCents + shippingFeeCents;
   if (totalAmountCents - creditAppliedCents > 0 && totalAmountCents - creditAppliedCents < 50) {
     creditAppliedCents = Math.max(0, totalAmountCents - 50);
     creditAppliedCents = Math.floor(creditAppliedCents / 100) * 100;
@@ -2507,6 +2557,8 @@ async function prepareProductOrder(userId: string, input: CreateOrderIntentInput
     creditBalance: spendableCreditBalance,
     orderItems,
     subtotalCents,
+    discountCode: discountCents > 0 ? discountCode : null,
+    discountCents,
     shippingFeeCents,
     totalAmountCents,
     creditEligibleSubtotalCents,
@@ -2521,7 +2573,32 @@ async function prepareProductOrder(userId: string, input: CreateOrderIntentInput
     shippingMethod,
     notes: input.notes ?? null,
     rate,
+    totalWeightLbs,
   };
+}
+
+/** "Did you mean…?" for a ship-to address. Never fails on UPS: status "unavailable" when UPS cannot answer. */
+export async function checkShippingAddress(input: {
+  address1?: string;
+  address2?: string;
+  city?: string;
+  state?: string;
+  zipCode?: string;
+  country?: string;
+}) {
+  const address1 = String(input.address1 ?? "").trim().slice(0, 200);
+  const city = String(input.city ?? "").trim().slice(0, 100);
+  const state = String(input.state ?? "").trim().slice(0, 100);
+  const zipCode = String(input.zipCode ?? "").trim().slice(0, 20);
+  if (!address1 || !city || !state || !zipCode) throw new Error("Shipping address is incomplete");
+  return upsService.validateAddress({
+    address1,
+    address2: String(input.address2 ?? "").trim().slice(0, 200),
+    city,
+    state,
+    zipCode,
+    country: String(input.country ?? "US").trim().slice(0, 60) || "US",
+  });
 }
 
 export async function getProductCheckoutProfile(userId: string) {
@@ -2552,9 +2629,24 @@ export async function getProductCheckoutProfile(userId: string) {
 
 export async function quoteProductOrder(userId: string, input: CreateOrderIntentInput) {
   const prepared = await prepareProductOrder(userId, input);
+  // Estimated delivery per service; null when UPS has no answer (checkout works without it).
+  const deliveryEstimates = await upsService.getDeliveryEstimates(
+    {
+      address1: prepared.shippingAddress1,
+      address2: prepared.shippingAddress2,
+      city: prepared.shippingCity,
+      state: prepared.shippingState,
+      zipCode: prepared.shippingZipCode,
+      country: prepared.shippingCountry,
+    },
+    prepared.totalWeightLbs,
+  );
   return {
+    deliveryEstimates,
     currency: "USD",
     subtotalUsd: toDollars(prepared.subtotalCents),
+    discountCode: prepared.discountCode,
+    discountUsd: toDollars(prepared.discountCents),
     shippingFeeUsd: toDollars(prepared.shippingFeeCents),
     totalUsd: toDollars(prepared.totalAmountCents),
     amountDueUsd: toDollars(prepared.cardAmountCents),
@@ -2586,6 +2678,8 @@ export async function createProductOrderIntent(userId: string, input: CreateOrde
     user,
     orderItems,
     subtotalCents,
+    discountCode,
+    discountCents,
     shippingFeeCents,
     totalAmountCents,
     creditAppliedCents,
@@ -2617,6 +2711,7 @@ export async function createProductOrderIntent(userId: string, input: CreateOrde
             orderNumber, userId, customerName: user.fullName, customerEmail: user.email,
             customerPhone: user.phoneNumber, shippingAddress1, shippingAddress2, shippingCity,
             shippingState, shippingZipCode, shippingCountry, shippingMethod, subtotalCents,
+            discountCode, discountCents,
             shippingFeeCents, totalAmountCents, creditAppliedCents, cardAmountCents, notes,
             items: { create: orderItems },
           },
@@ -2656,6 +2751,8 @@ export async function createProductOrderIntent(userId: string, input: CreateOrde
       orderNumber: order.orderNumber,
       amountUsd: toDollars(cardAmountCents),
       subtotalUsd: toDollars(subtotalCents),
+      discountCode,
+      discountUsd: toDollars(discountCents),
       shippingFeeUsd: toDollars(shippingFeeCents),
       totalUsd: toDollars(totalAmountCents),
       creditAppliedUsd: toDollars(creditAppliedCents),
@@ -3021,6 +3118,14 @@ async function finalizeProductOrderPayment(paymentIntent: Stripe.PaymentIntent, 
       }
     }
 
+    // Counts one use of the code, once, by the request that claimed the payment.
+    if (order.discountCode) {
+      await tx.discountCode.updateMany({
+        where: { code: order.discountCode },
+        data: { usedCount: { increment: 1 } },
+      });
+    }
+
     await tx.orderStatusHistory.create({
       data: {
         orderId: order.id,
@@ -3091,6 +3196,8 @@ export async function sendPaidOrderEmails(orderId: string) {
         lineTotalUsd: item.lineTotalCents / 100,
       })),
       subtotalUsd: order.subtotalCents / 100,
+      discountUsd: order.discountCents / 100,
+      discountCode: order.discountCode,
       shippingUsd: order.shippingFeeCents / 100,
       taxUsd: order.taxCents / 100,
       creditUsd: order.creditAppliedCents / 100,

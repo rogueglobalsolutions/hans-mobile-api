@@ -86,6 +86,8 @@ const SAFE_MESSAGES: Record<string, string> = {
   "This training is full. No more slots available.": "This training is full. No more slots available.",
   "Submit the training application before payment": "Submit the training application before payment.",
   "Discount code is invalid or no longer available": "This discount code is invalid or no longer available.",
+  "This discount code is for trainings only": "This discount code is for trainings only.",
+  "Discount codes cannot be used on the items in this order": "Discount codes cannot be used on the items in this order.",
   "Emergency details and a supporting document are required to waive a late-cancellation penalty": "Emergency details and a supporting document are required for a late-cancellation waiver.",
   "Observer enrollment is only available when enrollee seats are full": "Observer enrollment is only available when enrollee seats are full.",
   "Already enrolled in this training": "You are already enrolled in this training.",
@@ -202,7 +204,9 @@ const SAFE_MESSAGES: Record<string, string> = {
   "Cancelled order status cannot be changed": "A cancelled order's status cannot be changed.",
   "Shipped or delivered orders cannot be cancelled": "Shipped or delivered orders cannot be cancelled.",
   "Void the shipping label before cancelling this order": "Void the active shipping label before cancelling this order.",
-  "Order cancellation could not be approved": "This cancellation request changed. Refresh the order and try again.",
+  "A cancellation request is already pending for this order.": "A cancellation request is already pending for this order.",
+  "This order can no longer be cancelled — it has already shipped, been delivered, or was cancelled.": "This order can no longer be cancelled. It has already shipped, been delivered, or was cancelled.",
+  "Order cancellation could not be approved":"This cancellation request changed. Refresh the order and try again.",
   "Product variant not found": "The selected product variant is no longer available.",
   "Invalid order status": "Choose a valid order status.",
   "Use the cancellation route to cancel and refund an order": "Use the cancellation action to cancel and refund an order.",
@@ -328,6 +332,7 @@ export function sanitizeError(error: unknown, operation: string): string {
       error.message.startsWith("You need at least") ||
       error.message.startsWith("You must complete") ||
       /^Only \d+ available for /.test(error.message) ||
+      /^You can order up to \d+ of .+ per order\.$/.test(error.message) ||
       error.message.startsWith("The selected option for ")
     ) {
       return error.message;

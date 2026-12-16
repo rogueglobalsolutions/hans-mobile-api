@@ -5,6 +5,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { ProductStatus } from "../src/generated/prisma/enums";
 import "../src/config/env";
+import { parseMaxPerOrder } from "../src/services/productOrderRules";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
@@ -99,6 +100,8 @@ async function main() {
           securePackaging: sanitizeValue(first.secure_packaging) === "yes",
           groundShippingOnly: sanitizeValue(first.ground_shipping_only) === "yes",
           creditEligible: vendorName.toLowerCase() === "mint",
+          maxPerOrder: parseMaxPerOrder(first.max_per_order),
+          excludeFromDiscounts: sanitizeValue(first.excluded_from_promotions) === "yes",
           stripeProductId,
           stripeDefaultPriceId,
           images: assetPath
@@ -135,6 +138,8 @@ async function main() {
           securePackaging: sanitizeValue(first.secure_packaging) === "yes",
           groundShippingOnly: sanitizeValue(first.ground_shipping_only) === "yes",
           creditEligible: vendorName.toLowerCase() === "mint",
+          maxPerOrder: parseMaxPerOrder(first.max_per_order),
+          excludeFromDiscounts: sanitizeValue(first.excluded_from_promotions) === "yes",
           // Existing prices and Stripe IDs belong to the database after Admin edits.
         },
       });

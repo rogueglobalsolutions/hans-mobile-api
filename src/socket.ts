@@ -1,7 +1,7 @@
 import { Server as HttpServer } from "http";
 import { Server as SocketIOServer, Socket } from "socket.io";
 import { saveMessage, getRecentMessages } from "./services/chat.service";
-import { verifyToken } from "./utils/jwt";
+import { verifySessionToken } from "./utils/jwt";
 import { corsOrigin } from "./utils/cors";
 
 interface AuthenticatedSocket extends Socket {
@@ -40,7 +40,7 @@ export function initSocket(server: HttpServer) {
     const raw = token.startsWith("Bearer ") ? token.slice(7) : token;
 
     // Same secret (and fallback) as the REST middleware, so a token valid there is valid here.
-    const payload = verifyToken<{ userId: string; fullName?: string }>(raw);
+    const payload = verifySessionToken(raw) as ({ userId: string; fullName?: string } | null);
     if (!payload?.userId) {
       return next(new Error("Invalid or expired token"));
     }

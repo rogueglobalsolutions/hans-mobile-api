@@ -47,10 +47,21 @@ export async function syncCart(userId: string, rawItems: unknown) {
   await prisma.cart.upsert({
     where: { userId },
     create: { userId, items: items as any, itemCount, subtotalCents },
-    update: { items: items as any, itemCount, subtotalCents },
+    // A changed cart may get a new reminder once it sits idle again.
+    update: { items: items as any, itemCount, subtotalCents, reminderSentAt: null },
   });
 
   return { itemCount, subtotal: subtotalCents / 100 };
+}
+
+/** The customer's saved cart, for the store's "Go to my cart" link in the reminder email. */
+export async function getCart(userId: string) {
+  const cart = await prisma.cart.findUnique({ where: { userId } });
+  const items = Array.isArray(cart?.items) ? (cart!.items as any[]).map(cleanLine).filter((line): line is CartLine => !!line) : [];
+  return {
+    items: items.map((line) => ({ productId: line.productId, variantId: line.variantId, quantity: line.quantity })),
+    updatedAt: cart?.updatedAt ?? null,
+  };
 }
 
 /** Carts that have sat untouched for at least `idleHours`, newest first. */
@@ -73,5 +84,6 @@ export async function getAbandonedCarts(idleHours = 24) {
     itemCount: cart.itemCount,
     subtotal: cart.subtotalCents / 100,
     updatedAt: cart.updatedAt,
+    reminderSentAt: cart.reminderSentAt,
   }));
 }

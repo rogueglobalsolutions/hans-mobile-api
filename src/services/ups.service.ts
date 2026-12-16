@@ -8,6 +8,14 @@ import {
 } from "../config/ups";
 import { getCountries, getStatesOfCountry } from "@countrystatecity/countries";
 import { parseUpsTracking, type TrackingResult } from "./upsTracking";
+import {
+  UNAVAILABLE_CHECK,
+  parseAddressValidation,
+  parseTransitTimes,
+  shipDateFor,
+  type AddressCheck,
+  type DeliveryEstimates,
+} from "./upsExtras";
 
 // UPS OAuth 2.0 "Client Credentials" grant. The token is short-lived (a few
 // hours) and shared across requests, so we cache it in memory instead of
@@ -196,6 +204,97 @@ export async function getRate(destination: ShippingAddress, weightLbs: number, m
     amountUsd: Number(charge.MonetaryValue),
     currency: charge.CurrencyCode || "USD",
   };
+}
+
+// ---- Optional checkout extras: never throw, so checkout goes on when UPS is slow or the app lacks the product. ----
+
+const EXTRAS_TIMEOUT_MS = 5000;
+
+/** Address Validation (street level + business/residential). Docs: developer.ups.com, "Address Validation". */
+export async function validateAddress(destination: ShippingAddress): Promise<AddressCheck> {
+  if (!isUpsConfigured()) return UNAVAILABLE_CHECK;
+  try {
+    const address = await normalizeDestinationAddress(destination);
+    const token = await getAccessToken();
+    const transactionId = `hans-${Date.now()}`;
+    const response = await fetch(
+      `${UPS_BASE_URL}/api/addressvalidation/v2/3?regionalrequestindicator=false&maximumcandidatelistsize=3`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", transId: transactionId, transactionSrc: "hans-mobile" },
+        body: JSON.stringify({
+          XAVRequest: {
+            AddressKeyFormat: {
+              AddressLine: [address.address1, address.address2 || ""].filter(Boolean),
+              PoliticalDivision2: address.city,
+              PoliticalDivision1: address.state,
+              PostcodePrimaryLow: address.zipCode,
+              CountryCode: address.country,
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(EXTRAS_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) {
+      console.warn("[ups.service] Address validation unavailable:", response.status, (await response.text().catch(() => "")).slice(0, 300));
+      return UNAVAILABLE_CHECK;
+    }
+    return parseAddressValidation(await response.json(), address);
+  } catch (error) {
+    console.warn("[ups.service] Address validation skipped:", error instanceof Error ? error.message : error);
+    return UNAVAILABLE_CHECK;
+  }
+}
+
+const estimateCache = new Map<string, { value: DeliveryEstimates | null; expiresAt: number }>();
+
+/** Time in Transit: estimated delivery date for Ground and 2nd Day Air. null when UPS has no answer. */
+export async function getDeliveryEstimates(destination: ShippingAddress, weightLbs: number): Promise<DeliveryEstimates | null> {
+  if (!isUpsConfigured() || !UPS_SHIPPER.zip) return null;
+  try {
+    const address = await normalizeDestinationAddress(destination);
+    const handlingDays = Number(process.env.UPS_HANDLING_DAYS ?? 1);
+    const shipDate = shipDateFor(new Date(), Number.isFinite(handlingDays) ? handlingDays : 1);
+    const weight = Math.max(weightLbs, 0.1).toFixed(1);
+    const key = [address.zipCode.slice(0, 5), address.state, address.city.toUpperCase(), shipDate, weight].join("|");
+    const hit = estimateCache.get(key);
+    if (hit && hit.expiresAt > Date.now()) return hit.value;
+
+    const token = await getAccessToken();
+    const transactionId = `hans-${Date.now()}`;
+    const response = await fetch(`${UPS_BASE_URL}/api/shipments/v1/transittimes`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", transId: transactionId, transactionSrc: "hans-mobile" },
+      body: JSON.stringify({
+        originCountryCode: UPS_SHIPPER.country,
+        originStateProvince: UPS_SHIPPER.state,
+        originCityName: UPS_SHIPPER.city,
+        originPostalCode: UPS_SHIPPER.zip,
+        destinationCountryCode: address.country,
+        destinationStateProvince: address.state,
+        destinationCityName: address.city,
+        destinationPostalCode: address.zipCode,
+        weight,
+        weightUnitOfMeasure: "LBS",
+        billType: "03",
+        shipDate,
+        numberOfPackages: "1",
+      }),
+      signal: AbortSignal.timeout(EXTRAS_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.warn("[ups.service] Time in transit unavailable:", response.status, (await response.text().catch(() => "")).slice(0, 300));
+      return null;
+    }
+    const value = parseTransitTimes(await response.json());
+    if (estimateCache.size > 500) estimateCache.clear();
+    estimateCache.set(key, { value, expiresAt: Date.now() + 60 * 60 * 1000 });
+    return value;
+  } catch (error) {
+    console.warn("[ups.service] Time in transit skipped:", error instanceof Error ? error.message : error);
+    return null;
+  }
 }
 
 export interface ShipmentResult {

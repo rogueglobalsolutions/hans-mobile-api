@@ -531,6 +531,9 @@ export interface OrderEmailData {
   customerPhone: string | null;
   items: { name: string; variant: string | null; sku: string | null; quantity: number; lineTotalUsd: number }[];
   subtotalUsd: number;
+  /** Taken off the merchandise by a discount code; optional for callers that have none. */
+  discountUsd?: number;
+  discountCode?: string | null;
   shippingUsd: number;
   taxUsd: number;
   creditUsd: number;
@@ -552,6 +555,7 @@ function orderTableHtml(data: OrderEmailData) {
   return `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:16px 0;border-top:1px solid #e1e5ec;border-bottom:1px solid #e1e5ec">
     ${rows}
     ${line("Subtotal", usd(data.subtotalUsd))}
+    ${data.discountUsd && data.discountUsd > 0 ? line(`Discount${data.discountCode ? ` (${escapeEmailHtml(data.discountCode)})` : ""}`, `−${usd(data.discountUsd)}`) : ""}
     ${line(`Shipping${data.shippingMethod ? ` (${escapeEmailHtml(data.shippingMethod)})` : ""}`, usd(data.shippingUsd))}
     ${data.taxUsd > 0 ? line("Tax", usd(data.taxUsd)) : ""}
     ${data.creditUsd > 0 ? line("Credit applied", `−${usd(data.creditUsd)}`) : ""}
@@ -600,13 +604,71 @@ export async function sendNewOrderAlertEmail(data: OrderEmailData): Promise<bool
             Next: open the order in the admin, check it and press <strong>Verify</strong>, then
             <strong>Generate UPS label</strong> and print the packing slip and label for packing.
           </p>
-          ${adminUrl ? `<p style="text-align:center;margin:24px 0"><a href="${adminUrl}/orders" style="background:#16305c;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block">Open Orders</a></p>` : ""}
+          ${adminUrl ? `<p style="text-align:center;margin:24px 0"><a href="${adminUrl}/orders/${encodeURIComponent(data.orderId)}" style="background:#16305c;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block">Open this order</a></p>` : ""}
         </div>
       `,
     });
     return true;
   } catch (error) {
     console.error("Failed to send new order alert email:", error);
+    return false;
+  }
+}
+
+export interface CartReminderEmailData {
+  customerName: string;
+  customerEmail: string;
+  items: { name: string; variant: string | null; quantity: number; imageUrl: string | null }[];
+  /** Opens the store's cart with these items put back (store route /cart/restore). */
+  cartUrl: string;
+  /** One-click opt-out from cart reminders. */
+  unsubscribeUrl: string;
+}
+
+/** "You left items in your cart": one per idle cart, only when ABANDONED_CART_EMAILS=on. */
+export async function sendCartReminderEmail(data: CartReminderEmailData): Promise<boolean> {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
+    console.log(`\n========== CART REMINDER ==========\nTo: ${data.customerEmail}\nItems: ${data.items.length}\nCart: ${data.cartUrl}\n===================================\n`);
+    return true;
+  }
+  const firstName = data.customerName.trim().split(/\s+/)[0] || "there";
+  const rows = data.items
+    .slice(0, 6)
+    .map((item) => {
+      const photo = item.imageUrl
+        ? `<img src="${escapeEmailHtml(item.imageUrl)}" width="56" height="56" alt="" style="display:block;width:56px;height:56px;object-fit:cover;border-radius:8px;background:#eef1f6">`
+        : `<div style="width:56px;height:56px;border-radius:8px;background:#eef1f6"></div>`;
+      const variant = item.variant ? `<br><span style="color:#5f6b82;font-size:13px">${escapeEmailHtml(item.variant)}</span>` : "";
+      return `<tr><td style="padding:8px 12px 8px 0;width:56px">${photo}</td><td style="padding:8px 0;font-size:14px"><strong>${escapeEmailHtml(item.name)}</strong>${variant}</td><td style="padding:8px 0;text-align:right;font-size:14px;color:#5f6b82;white-space:nowrap">Qty ${item.quantity}</td></tr>`;
+    })
+    .join("");
+  const more = data.items.length > 6 ? `<p style="color:#5f6b82;font-size:13px;margin-top:0">and ${data.items.length - 6} more</p>` : "";
+
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      to: data.customerEmail,
+      subject: "You left something in your cart",
+      headers: {
+        "List-Unsubscribe": `<${data.unsubscribeUrl}>`,
+      },
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #0e1a33;">
+          <h2 style="color: #16305c;">Your cart is waiting</h2>
+          <p>Hi ${escapeEmailHtml(firstName)},</p>
+          <p>You added these to your Hans Biomed cart but did not check out. They are saved, so you can pick up where you left off.</p>
+          <table style="width:100%;border-collapse:collapse;margin:16px 0;border-top:1px solid #e1e5ec;border-bottom:1px solid #e1e5ec">${rows}</table>
+          ${more}
+          <p style="text-align:center;margin:24px 0"><a href="${escapeEmailHtml(data.cartUrl)}" style="background:#c8102e;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block">Go to my cart</a></p>
+          <p style="color:#5f6b82;font-size:13px">Prices, stock and shipping are checked again at checkout.</p>
+          <p style="color:#8a94a8;font-size:12px;margin-top:24px">You get this email once when a cart sits for a day.
+            <a href="${escapeEmailHtml(data.unsubscribeUrl)}" style="color:#8a94a8">Stop cart reminders</a>.</p>
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to send cart reminder email:", error);
     return false;
   }
 }

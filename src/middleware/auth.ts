@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyToken } from "../utils/jwt";
+import { verifySessionToken } from "../utils/jwt";
 import prisma from "../config/prisma";
 import { AccountStatus, Role } from "../generated/prisma/enums";
 
@@ -18,7 +18,7 @@ export async function authenticateToken(req: Request, res: Response, next: NextF
   }
 
   try {
-    const payload = verifyToken<TokenPayload>(token);
+    const payload: TokenPayload | null = verifySessionToken(token);
 
     if (!payload) {
       res.status(403).json({ success: false, message: "Invalid or expired token" });

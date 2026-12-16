@@ -1221,6 +1221,8 @@
       "fda_cleared": "yes",
       "secure_packaging": "yes",
       "ground_shipping_only": "no",
+      "max_per_order": 2,
+      "excluded_from_promotions": "yes",
       "stripeProductId": "prod_UfPOBbNEvClNqY",
       "stripePriceId": "price_1Tg4aaFuRxYezPHDlwd2K8Xi"
     },

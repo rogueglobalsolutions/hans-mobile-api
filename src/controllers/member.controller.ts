@@ -2,7 +2,9 @@ import { Request, Response } from "express";
 import * as pushService from "../services/push.service";
 import * as cartService from "../services/cart.service";
 import * as favoriteService from "../services/favorite.service";
+import * as cartReminderService from "../services/cartReminder.service";
 import { sanitizeError } from "../utils/errors";
+import { verifyCartRemindersOffToken } from "../utils/jwt";
 
 function sendError(res: Response, err: unknown, operation: string, status = 400) {
   res.status(status).json({ success: false, message: sanitizeError(err, operation) });
@@ -54,6 +56,35 @@ export async function syncCart(req: Request, res: Response) {
     res.json({ success: true, data });
   } catch (err) {
     sendError(res, err, "syncCart");
+  }
+}
+
+export async function getCart(req: Request, res: Response) {
+  try {
+    const data = await cartService.getCart((req as any).userId);
+    res.json({ success: true, data });
+  } catch (err) {
+    sendError(res, err, "getCart");
+  }
+}
+
+/** Public: the "Stop cart reminders" link in the email. Answers with a small HTML page. */
+export async function turnOffCartReminders(req: Request, res: Response) {
+  const page = (title: string, text: string) =>
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>` +
+    `<body style="font-family:Arial,sans-serif;color:#0e1a33;max-width:480px;margin:64px auto;padding:0 20px">` +
+    `<h1 style="color:#16305c;font-size:22px">${title}</h1><p style="line-height:1.5">${text}</p></body></html>`;
+  const userId = verifyCartRemindersOffToken(String(req.query.token ?? ""));
+  if (!userId) {
+    res.status(400).type("html").send(page("This link has expired", "Sign in to the Hans Biomed store or app and contact us, and we will stop cart reminders for you."));
+    return;
+  }
+  try {
+    await cartReminderService.turnOffCartReminders(userId);
+    res.type("html").send(page("Cart reminders are off", "You will not get any more emails about items left in your cart. Order emails, such as receipts and shipping updates, still arrive."));
+  } catch (err) {
+    console.error("turnOffCartReminders:", err);
+    res.status(500).type("html").send(page("Something went wrong", "Please try the link again in a few minutes."));
   }
 }
 

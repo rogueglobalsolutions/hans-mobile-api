@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyToken, TokenPayload } from "../utils/jwt";
+import { verifySessionToken, TokenPayload } from "../utils/jwt";
 
 export interface AuthRequest extends Request {
   user?: TokenPayload;
@@ -14,7 +14,7 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
   }
 
   const token = authHeader.split(" ")[1];
-  const payload = verifyToken<TokenPayload>(token);
+  const payload = verifySessionToken(token);
 
   if (!payload) {
     res.status(401).json({ success: false, message: "Invalid or expired token" });

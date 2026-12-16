@@ -37,6 +37,8 @@ import { enforceTrainingPaymentDeadlines } from "./services/trainingLifecycle.se
 import { finalizeClosedContestWeeks } from "./services/contestWeek.service";
 import { removeOrphanChatImages } from "./services/chat.service";
 import { syncUpsTracking } from "./services/upsTrackingSync.service";
+import { sendAbandonedCartReminders } from "./services/cartReminder.service";
+import * as memberController from "./controllers/member.controller";
 
 const app = express();
 const server = http.createServer(app);
@@ -87,6 +89,8 @@ app.use("/api/banners", bannerRoutes);
 app.use("/api/discounts", discountRoutes);
 app.use("/api/web/auth", webAuthRoutes);
 app.use("/api/notifications", notificationRoutes);
+// Public opt-out link from the cart reminder email; registered before the signed-in cart routes.
+app.get("/api/cart/reminders/off", memberController.turnOffCartReminders);
 app.use("/api/cart", cartRoutes);
 app.use("/api/favorites", favoriteRoutes);
 app.use(express.static(path.join(process.cwd(), "public")));
@@ -129,6 +133,9 @@ server.listen(PORT, () => {
     });
     syncUpsTracking().catch((error) => {
       console.error("Failed to sync UPS tracking:", error);
+    });
+    sendAbandonedCartReminders().catch((error) => {
+      console.error("Failed to send cart reminders:", error);
     });
   }, 60 * 60 * 1000);
   deadlineTimer.unref();

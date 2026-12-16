@@ -188,6 +188,8 @@ model User {
   password                 String
   role                     Role                    @default(USER)
   accountStatus            AccountStatus           @default(ACTIVE)
+  /// Set from the unsubscribe link in a cart reminder email; no more cart reminders after that.
+  cartRemindersOff         Boolean                 @default(false)
   suspendedFromStatus      AccountStatus? // Status to return to when an admin lifts a suspension
   hasSubmittedVerification Boolean                 @default(false)
   medicalLicenseNumber     String?
@@ -484,6 +486,10 @@ model Product {
   favorites            Favorite[]
   collections          CollectionProduct[]
   creditEligible       Boolean          @default(false)
+  /// Most units of this product one order may hold (all its options together); null = no limit.
+  maxPerOrder          Int?
+  /// Discount codes take nothing off this product ("excluded from all promotions").
+  excludeFromDiscounts Boolean          @default(false)
 
   @@index([status])
   @@index([vendor])
@@ -590,6 +596,9 @@ model Order {
   shippingZipCode           String?
   shippingCountry           String?
   subtotalCents             Int
+  /// Code typed at checkout (upper case) and what it took off the merchandise; totalAmountCents is already net of it.
+  discountCode              String?
+  discountCents             Int                     @default(0)
   shippingFeeCents          Int                     @default(0)
   taxCents                  Int                     @default(0)
   totalAmountCents          Int
@@ -1131,6 +1140,8 @@ model Cart {
   items         Json
   itemCount     Int      @default(0)
   subtotalCents Int      @default(0)
+  /// When the "you left items in your cart" email went out; cleared whenever the cart changes.
+  reminderSentAt DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

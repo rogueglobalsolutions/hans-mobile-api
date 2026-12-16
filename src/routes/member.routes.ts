@@ -13,6 +13,7 @@ notificationRoutes.delete("/token", memberController.unregisterPushToken);
 export const cartRoutes = Router();
 cartRoutes.use(authenticateToken);
 cartRoutes.use(requireRole(Role.MED, Role.USER));
+cartRoutes.get("/", memberController.getCart);
 cartRoutes.put("/", memberController.syncCart);
 
 // Hearted products for quick access.
