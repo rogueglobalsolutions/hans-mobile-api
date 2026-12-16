@@ -6,6 +6,7 @@ import * as baController from "../controllers/ba.controller";
 import * as salesRepController from "../controllers/salesRep.controller";
 import * as trainingDocController from "../controllers/trainingDoc.controller";
 import * as commerceController from "../controllers/commerce.controller";
+import * as reviewController from "../controllers/productReview.controller";
 import * as trainingLifecycleController from "../controllers/trainingLifecycle.controller";
 import * as memberController from "../controllers/member.controller";
 import * as adminDashboardController from "../controllers/adminDashboard.controller";
@@ -124,6 +125,9 @@ router.patch("/commerce/shipping-labels/:id/printed", commerceController.markShi
 router.post("/commerce/shipping-labels/:id/void", commerceController.voidShippingLabel);
 
 router.get("/commerce/products/low-stock", commerceController.getLowStockProducts);
+router.get("/commerce/reviews", reviewController.getAdminReviews);
+router.patch("/commerce/reviews/:id", reviewController.moderateReview);
+router.delete("/commerce/reviews/:id", reviewController.deleteReview);
 router.get("/commerce/products", commerceController.getAdminProducts);
 router.post("/commerce/products", uploadProductImage.single("image"), commerceController.createProduct);
 router.get("/commerce/products/:id", commerceController.getProductById);

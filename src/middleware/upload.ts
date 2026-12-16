@@ -188,6 +188,39 @@ export const uploadContestMedia = multer({
   limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB for videos
 });
 
+// ─── Product review media ─────────────────────────────────────────────────────
+
+const reviewMediaDir = path.join(process.cwd(), "uploads", "review-media");
+if (!fs.existsSync(reviewMediaDir)) {
+  fs.mkdirSync(reviewMediaDir, { recursive: true });
+}
+
+export const REVIEW_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"];
+export const REVIEW_VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];
+
+const reviewMediaStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, reviewMediaDir),
+  filename: (req, file, cb) => {
+    const userId = (req as any).userId || "unknown";
+    const ext = path.extname(file.originalname).toLowerCase();
+    cb(null, `${userId}_review_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
+  },
+});
+
+// Photos and short videos; the per-kind size and count limits are checked in the review service.
+export const uploadReviewMedia = multer({
+  storage: reviewMediaStorage,
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const knownExt = REVIEW_IMAGE_EXTENSIONS.includes(ext) || REVIEW_VIDEO_EXTENSIONS.includes(ext);
+    const knownMime =
+      file.mimetype.startsWith("image/") || file.mimetype.startsWith("video/") || file.mimetype === "application/octet-stream";
+    if (knownExt && knownMime) cb(null, true);
+    else cb(new Error("Review media must be a JPEG, PNG, WebP or HEIC photo, or an MP4, MOV or WebM video."));
+  },
+  limits: { fileSize: 50 * 1024 * 1024, files: 6 },
+});
+
 // ─── Training documents ───────────────────────────────────────────────────────
 
 const trainingDocsDir = path.join(process.cwd(), "uploads", "training-docs");

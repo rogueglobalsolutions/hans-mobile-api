@@ -18,7 +18,7 @@ export function setUploadCacheHeaders(res: Response, filePath: string) {
 }
 const privateDirectories = new Set([
   "verifications", "profile-pictures", "ba-media", "contest-media", "training-docs",
-  "chat", "training-requests", "shipping-labels",
+  "chat", "training-requests", "shipping-labels", "review-media",
 ]);
 
 async function canReadPrivateUpload(directory: string, filePath: string, userId: string) {
@@ -54,6 +54,12 @@ async function canReadPrivateUpload(directory: string, filePath: string, userId:
     case "shipping-labels":
       return !!await prisma.shippingLabel.findFirst({
         where: { labelUrl: filePath, ...(admin ? {} : { order: { userId } }) }, select: { id: true },
+      });
+    case "review-media":
+      // Approved reviews are for every signed-in account; pending or hidden ones only for their author and admins.
+      return !!await prisma.productReviewMedia.findFirst({
+        where: { filePath, ...(admin ? {} : { review: { OR: [{ status: "APPROVED" }, { userId }] } }) },
+        select: { id: true },
       });
     default:
       return false;

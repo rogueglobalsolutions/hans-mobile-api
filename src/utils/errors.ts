@@ -88,6 +88,17 @@ const SAFE_MESSAGES: Record<string, string> = {
   "Discount code is invalid or no longer available": "This discount code is invalid or no longer available.",
   "This discount code is for trainings only": "This discount code is for trainings only.",
   "Discount codes cannot be used on the items in this order": "Discount codes cannot be used on the items in this order.",
+  // Product reviews
+  "You can review a product after an order with it has been delivered": "You can review a product after an order with it has been delivered.",
+  "You already reviewed this product": "You already reviewed this product.",
+  "Review not found": "This review no longer exists.",
+  "Choose Approved, Hidden or Pending": "Choose Approved, Hidden or Pending.",
+  "Choose a rating from 1 to 5 stars": "Choose a rating from 1 to 5 stars.",
+  "Keep the review to 2000 characters or fewer": "Keep the review to 2000 characters or fewer.",
+  "Add up to 6 photos or videos": "Add up to 6 photos or videos.",
+  "Add up to 2 videos": "Add up to 2 videos.",
+  "Each photo must be 10 MB or smaller": "Each photo must be 10 MB or smaller.",
+  "Each video must be 50 MB or smaller": "Each video must be 50 MB or smaller.",
   "Emergency details and a supporting document are required to waive a late-cancellation penalty": "Emergency details and a supporting document are required for a late-cancellation waiver.",
   "Observer enrollment is only available when enrollee seats are full": "Observer enrollment is only available when enrollee seats are full.",
   "Already enrolled in this training": "You are already enrolled in this training.",
@@ -318,6 +329,13 @@ const FALLBACK_MESSAGES: Record<string, string> = {
   // Order notes
   addOrderNote: "Failed to save note.",
   deleteOrderNote: "Failed to delete note.",
+  // Product reviews
+  getProductReviews: "Failed to load reviews.",
+  createProductReview: "Failed to save your review. Please try again.",
+  getMyReviews: "Failed to load your reviews.",
+  getAdminReviews: "Failed to load reviews.",
+  moderateReview: "Failed to update the review.",
+  deleteReview: "Failed to delete the review.",
 };
 
 export function sanitizeError(error: unknown, operation: string): string {

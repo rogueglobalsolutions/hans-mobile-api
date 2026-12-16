@@ -255,6 +255,8 @@ model User {
   favorites                Favorite[]
   draftOrders              DraftOrder[]            @relation("DraftOrderCustomer")
   createdDraftOrders       DraftOrder[]            @relation("DraftOrderCreator")
+  productReviews           ProductReview[]         @relation("ProductReviewAuthor")
+  moderatedProductReviews  ProductReview[]         @relation("ProductReviewModerator")
 
   @@index([role, accountStatus])
   @@index([accountStatus, hasSubmittedVerification])
@@ -451,19 +453,19 @@ model TrainingChangeRequest {
 }
 
 model Product {
-  id                   String           @id @default(uuid())
-  sku                  String?          @unique
+  id                   String              @id @default(uuid())
+  sku                  String?             @unique
   name                 String
-  slug                 String           @unique
+  slug                 String              @unique
   description          String
   category             String?
   vendor               String?
   priceCents           Int?
   compareAtPriceCents  Int?
-  currency             String           @default("USD")
-  stockQty             Int              @default(0)
-  lowStockThreshold    Int              @default(5)
-  status               ProductStatus    @default(HIDDEN)
+  currency             String              @default("USD")
+  stockQty             Int                 @default(0)
+  lowStockThreshold    Int                 @default(5)
+  status               ProductStatus       @default(HIDDEN)
   imageUrl             String?
   assetPath            String?
   shippingInfo         String?
@@ -471,30 +473,77 @@ model Product {
   shelfLife            String?
   disclaimer           String?
   usedWith             String?
-  fdaCleared           Boolean          @default(false)
-  securePackaging      Boolean          @default(false)
-  groundShippingOnly   Boolean          @default(false)
+  fdaCleared           Boolean             @default(false)
+  securePackaging      Boolean             @default(false)
+  groundShippingOnly   Boolean             @default(false)
   weightLbs            Float?
   stripeProductId      String?
   stripeDefaultPriceId String?
-  createdAt            DateTime         @default(now())
-  updatedAt            DateTime         @updatedAt
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
   variants             ProductVariant[]
   images               ProductImage[]
   orderItems           OrderItem[]
   stockAuditLogs       StockAuditLog[]
   favorites            Favorite[]
   collections          CollectionProduct[]
-  creditEligible       Boolean          @default(false)
+  creditEligible       Boolean             @default(false)
   /// Most units of this product one order may hold (all its options together); null = no limit.
   maxPerOrder          Int?
   /// Discount codes take nothing off this product ("excluded from all promotions").
-  excludeFromDiscounts Boolean          @default(false)
+  excludeFromDiscounts Boolean             @default(false)
+  reviews              ProductReview[]
 
   @@index([status])
   @@index([vendor])
   @@index([category])
   @@index([createdAt])
+}
+
+enum ProductReviewStatus {
+  PENDING // Waiting for an admin; only its author sees it
+  APPROVED // Shown to signed-in customers on the product
+  HIDDEN // Turned down or taken down by an admin
+}
+
+/// A medical professional's optional review of a product from one of their delivered orders.
+/// One review per customer per product.
+model ProductReview {
+  id            String               @id @default(uuid())
+  productId     String
+  product       Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User                 @relation("ProductReviewAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  /// The delivered order that made the customer eligible.
+  orderId       String?
+  order         Order?               @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  rating        Int
+  body          String
+  status        ProductReviewStatus  @default(PENDING)
+  moderatedAt   DateTime?
+  moderatedById String?
+  moderatedBy   User?                @relation("ProductReviewModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  media         ProductReviewMedia[]
+
+  @@unique([userId, productId])
+  @@index([productId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model ProductReviewMedia {
+  id        String        @id @default(uuid())
+  reviewId  String
+  review    ProductReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  /// "IMAGE" or "VIDEO"
+  kind      String
+  filePath  String        @unique
+  mimeType  String
+  sizeBytes Int
+  sortOrder Int           @default(0)
+
+  @@index([reviewId])
 }
 
 model ProductVariant {
@@ -643,6 +692,7 @@ model Order {
   draftOrder                DraftOrder?
   adminNotes                OrderNote[]
   shipmentEvents            ShipmentEvent[]
+  productReviews            ProductReview[]
 
   @@index([userId])
   @@index([status])
@@ -1134,16 +1184,16 @@ model PushBroadcast {
 
 /// Server mirror of a customer's on-device cart, used for abandoned-cart follow-up.
 model Cart {
-  id            String   @id @default(uuid())
-  userId        String   @unique
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items         Json
-  itemCount     Int      @default(0)
-  subtotalCents Int      @default(0)
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items          Json
+  itemCount      Int       @default(0)
+  subtotalCents  Int       @default(0)
   /// When the "you left items in your cart" email went out; cleared whenever the cart changes.
   reminderSentAt DateTime?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([updatedAt])
 }
