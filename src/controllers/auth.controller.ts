@@ -150,9 +150,25 @@ export async function login(req: Request, res: Response) {
 
     res.json({
       success: true,
-      message: "Login successful",
+      // Admin accounts get { otpRequired, challengeId } instead of a token; see verifyLogin.
+      message: "otpRequired" in result ? "Enter the code we sent to your email" : "Login successful",
       data: result,
     });
+  } catch (error) {
+    res.status(401).json({ success: false, message: sanitizeError(error, "login") });
+  }
+}
+
+/** Second step of an admin sign-in: { challengeId, code } from the emailed code. */
+export async function verifyLogin(req: Request, res: Response) {
+  try {
+    const { challengeId, code } = req.body ?? {};
+    if (typeof challengeId !== "string" || !challengeId || typeof code !== "string" || !code.trim()) {
+      res.status(400).json({ success: false, message: "Enter the 6-digit code." });
+      return;
+    }
+    const result = await authService.verifyLoginCode(challengeId, code);
+    res.json({ success: true, message: "Login successful", data: result });
   } catch (error) {
     res.status(401).json({ success: false, message: sanitizeError(error, "login") });
   }

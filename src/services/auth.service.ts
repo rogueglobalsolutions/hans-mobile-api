@@ -5,7 +5,16 @@ import prisma from "../config/prisma";
 import { Role, AccountStatus } from "../generated/prisma/enums";
 import { signToken, signResetToken, verifyToken, ResetTokenPayload } from "../utils/jwt";
 import { generateOtp, getOtpExpiry } from "../utils/otp";
-import { sendOtpEmail } from "./email.service";
+import { sendLoginCodeEmail, sendOtpEmail } from "./email.service";
+import {
+  LOGIN_CODE_EXPIRED,
+  LOGIN_CODE_SEND_FAILED,
+  LOGIN_CODE_TTL_MS,
+  consumeLoginChallenge,
+  createLoginChallenge,
+  dropLoginChallenge,
+  maskEmail,
+} from "./loginChallenge";
 import { validateAndFormatPhone } from "../utils/phone";
 import { stripe } from "../config/stripe";
 
@@ -137,6 +146,34 @@ export async function login(input: LoginInput) {
     throw new Error("Account suspended");
   }
 
+  // Admins confirm a code sent to their email before any session exists (web admin and app alike).
+  if (user.role === Role.ADMIN) {
+    const { challengeId, code } = createLoginChallenge(user.id);
+    if (!(await sendLoginCodeEmail(user.email, code))) {
+      dropLoginChallenge(challengeId);
+      throw new Error(LOGIN_CODE_SEND_FAILED);
+    }
+    return {
+      otpRequired: true as const,
+      challengeId,
+      emailHint: maskEmail(user.email),
+      expiresInMinutes: LOGIN_CODE_TTL_MS / 60_000,
+    };
+  }
+
+  return sessionFor(user);
+}
+
+/** Second step of an admin sign-in: the emailed code for a challenge from login(). */
+export async function verifyLoginCode(challengeId: string, code: string) {
+  const userId = consumeLoginChallenge(challengeId, code);
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || user.deletedAt) throw new Error(LOGIN_CODE_EXPIRED);
+  if (user.accountStatus === AccountStatus.SUSPENDED) throw new Error("Account suspended");
+  return sessionFor(user);
+}
+
+function sessionFor(user: NonNullable<Awaited<ReturnType<typeof prisma.user.findUnique>>>) {
   const token = signToken({ userId: user.id, email: user.email });
 
   return {

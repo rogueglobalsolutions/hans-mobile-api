@@ -42,6 +42,39 @@ export async function sendOtpEmail(to: string, otp: string): Promise<boolean> {
   }
 }
 
+/** Admin sign-in code (second step after the password). */
+export async function sendLoginCodeEmail(to: string, code: string): Promise<boolean> {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
+    console.log(`\n========== ADMIN SIGN-IN CODE ==========`);
+    console.log(`To: ${to}`);
+    console.log(`Code: ${code}`);
+    console.log(`========================================\n`);
+    return true;
+  }
+
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      to,
+      subject: "Your Hans Biomed admin sign-in code",
+      text: `Your sign-in code is: ${code}\n\nIt expires in 10 minutes. If you did not try to sign in, change your password right away.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 400px; margin: 0 auto;">
+          <h2>Admin sign-in</h2>
+          <p>Your sign-in code is:</p>
+          <h1 style="font-size: 32px; letter-spacing: 8px; text-align: center; background: #f5f5f5; padding: 20px; border-radius: 8px;">${code}</h1>
+          <p style="color: #666;">It expires in 10 minutes.</p>
+          <p style="color: #666;">If you did not try to sign in, change your password right away.</p>
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to send sign-in code email:", error);
+    return false;
+  }
+}
+
 export async function sendAppointmentApprovalEmail(
   to: string,
   fullName: string,

@@ -8,6 +8,7 @@ const router = Router();
 
 router.post("/register", authController.register);
 router.post("/login", loginLimiter, authController.login);
+router.post("/login/verify", authController.verifyLogin);
 router.post("/forgot-password", forgotPasswordLimiter, authController.forgotPassword);
 router.post("/verify-otp", verifyOtpLimiter, authController.verifyOtp);
 router.post("/reset-password", authController.resetPassword);

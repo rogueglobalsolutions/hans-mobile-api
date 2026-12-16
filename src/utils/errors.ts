@@ -26,6 +26,11 @@ const SAFE_MESSAGES: Record<string, string> = {
   "Phone number already registered": "Phone number already registered",
   "Invalid email or password": "Invalid email or password",
   "Invalid OTP": "Invalid OTP",
+  // Admin sign-in code (loginChallenge.ts)
+  "The code is incorrect. Please try again.": "The code is incorrect. Please try again.",
+  "This code has expired. Please sign in again.": "This code has expired. Please sign in again.",
+  "Too many incorrect codes. Please sign in again.": "Too many incorrect codes. Please sign in again.",
+  "We could not send the sign-in code. Please try again.": "We could not send the sign-in code. Please try again.",
   "Invalid or expired OTP": "Invalid or expired OTP",
   "Invalid or expired reset token": "Invalid or expired reset token",
   "Invalid role": "Invalid role",
