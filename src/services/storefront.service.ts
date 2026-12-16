@@ -2,6 +2,7 @@ import prisma from "../config/prisma";
 import { formatProduct } from "./commerce.service";
 import { CommercePaymentStatus, ProductStatus } from "../generated/prisma/enums";
 import { brandSlot, HERO_SLOTS } from "./storeHome.validation";
+import { brandLogos } from "./collection.service";
 
 /**
  * Public data for the web store's pages, readable without signing in.
@@ -37,6 +38,8 @@ export interface StorefrontBrand {
   imageUrl: string | null;
   /** The first product's photo. */
   defaultImageUrl: string | null;
+  /** Logo uploaded on the brand's collection (admin, Collections), for the round brand tiles. */
+  logoUrl: string | null;
 }
 
 export interface Storefront {
@@ -87,11 +90,18 @@ async function loadStorefront(): Promise<Storefront> {
   const products = rows.map(toStorefrontProduct);
 
   const picked = new Map((await prisma.storeHomeImage.findMany()).map((row) => [row.slot, row.imageUrl]));
+  const logos = await brandLogos();
 
   const brandMap = new Map<string, StorefrontBrand>();
   for (const product of products) {
     if (!product.brand) continue;
-    const brand = brandMap.get(product.brand) ?? { name: product.brand, productCount: 0, imageUrl: null, defaultImageUrl: null };
+    const brand = brandMap.get(product.brand) ?? {
+      name: product.brand,
+      productCount: 0,
+      imageUrl: null,
+      defaultImageUrl: null,
+      logoUrl: logos.get(product.brand.trim().toLowerCase()) ?? null,
+    };
     brand.productCount += 1;
     brand.defaultImageUrl ??= product.imageUrl;
     brandMap.set(product.brand, brand);

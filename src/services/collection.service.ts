@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
+import path from "path";
 import prisma from "../config/prisma";
+import { removeQuietly } from "../utils/removeQuietly";
 import { formatProduct } from "./commerce.service";
 import { CollectionError, parseCollectionInput, type CollectionInput } from "./collection.validation";
 
@@ -64,6 +66,7 @@ export async function listCollections() {
           ? countByVendor.get(collection.ruleVendor) ?? 0
           : collection._count.products,
         imageUrl: cover ? formatProduct(cover).imageUrl : null,
+        logoUrl: collection.logoUrl,
         updatedAt: collection.updatedAt,
       };
     }),
@@ -109,6 +112,7 @@ export async function getCollection(id: string) {
     type: collection.ruleVendor ? "automatic" : "manual",
     ruleVendor: collection.ruleVendor,
     condition: describeRule(collection.ruleVendor),
+    logoUrl: collection.logoUrl,
     productCount: products.length,
     products,
     createdAt: collection.createdAt,
@@ -178,8 +182,40 @@ export async function updateCollection(id: string, input: CollectionInput) {
 }
 
 export async function deleteCollection(id: string) {
+  const existing = await prisma.collection.findUnique({ where: { id }, select: { logoUrl: true } });
   const removed = await prisma.collection.deleteMany({ where: { id } });
   if (removed.count === 0) throw new CollectionError("Collection not found", 404);
+  if (existing?.logoUrl) removeUpload(existing.logoUrl);
+}
+
+function removeUpload(relativePath: string) {
+  const uploads = path.resolve(process.cwd(), "uploads");
+  const target = path.resolve(process.cwd(), relativePath);
+  if (target.startsWith(`${uploads}${path.sep}`)) removeQuietly(target);
+}
+
+/** Saves a new logo (already written to disk) and deletes the one it replaces. */
+export async function setCollectionLogo(id: string, logoUrl: string | null) {
+  const existing = await prisma.collection.findUnique({ where: { id }, select: { logoUrl: true } });
+  if (!existing) throw new CollectionError("Collection not found", 404);
+  await prisma.collection.update({ where: { id }, data: { logoUrl } });
+  if (existing.logoUrl && existing.logoUrl !== logoUrl) removeUpload(existing.logoUrl);
+  return getCollection(id);
+}
+
+/** Logos of automatic (vendor) collections, keyed by lower-case vendor, for the store's brand tiles. */
+export async function brandLogos(): Promise<Map<string, string>> {
+  const rows = await prisma.collection.findMany({
+    where: { ruleVendor: { not: null }, logoUrl: { not: null } },
+    select: { ruleVendor: true, logoUrl: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    const key = row.ruleVendor!.trim().toLowerCase();
+    if (!map.has(key)) map.set(key, row.logoUrl!);
+  }
+  return map;
 }
 
 /** Vendors in use, for the automatic-rule picker. */

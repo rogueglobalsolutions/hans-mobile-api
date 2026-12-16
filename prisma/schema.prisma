@@ -818,6 +818,8 @@ model Collection {
   slug        String              @unique
   description String?
   ruleVendor  String?
+  /// Uploaded logo (uploads/ads/logo_*.png), shown on the store's round brand tiles and in the admin.
+  logoUrl     String?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
   products    CollectionProduct[]

@@ -143,6 +143,8 @@ router.post("/commerce/collections", adminTools.createCollection);
 router.get("/commerce/collections/:id", adminTools.getCollection);
 router.patch("/commerce/collections/:id", adminTools.updateCollection);
 router.delete("/commerce/collections/:id", adminTools.deleteCollection);
+router.post("/commerce/collections/:id/logo", uploadBannerImage.single("file"), adminTools.uploadCollectionLogo);
+router.delete("/commerce/collections/:id/logo", adminTools.removeCollectionLogo);
 router.get("/commerce/inventory", commerceController.getInventory);
 
 router.get("/commerce/customers", commerceController.getCustomers);
