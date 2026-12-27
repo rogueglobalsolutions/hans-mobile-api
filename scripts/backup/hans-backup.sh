@@ -100,7 +100,8 @@ config_paths=("$API_DIR/.env" /etc/nginx/conf.d)
 for extra in "$STORE_ENV" /etc/systemd/system/hans-*.service /etc/systemd/system/hans-*.timer; do
   if [[ -f "$extra" ]]; then config_paths+=("$extra"); fi
 done
-tar -czf "$DAY_DIR/config.tar.gz" "${config_paths[@]}" 2> >(grep -v "Removing leading" >&2)
+# Relative paths from / so tar has no "Removing leading /" notice to print.
+tar -C / -czf "$DAY_DIR/config.tar.gz" "${config_paths[@]#/}"
 
 CURRENT_STEP="upload tonight's dump and configs"
 rclone copy "$DAY_DIR" "${REMOTE}daily/$STAMP" --log-level NOTICE
