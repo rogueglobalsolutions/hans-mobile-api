@@ -3,6 +3,8 @@ import cors from "cors";
 import compression from "compression";
 import path from "path";
 import http from "http";
+import multer from "multer";
+import { UploadRejectedError } from "./utils/uploadSafety";
 import "./config/env";
 import authRoutes from "./routes/auth.routes";
 import verificationRoutes from "./routes/verification.routes";
@@ -105,6 +107,11 @@ app.get(
 
 // Global error handler
 app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  // A refused upload (wrong type, bad content, too large) is the sender's mistake, not a server error.
+  if (err instanceof UploadRejectedError || err instanceof multer.MulterError) {
+    res.status(400).json({ success: false, message: err.message });
+    return;
+  }
   console.error(err);
   res.status(500).json({ success: false, message: "Internal Server Error" });
 });

@@ -136,22 +136,24 @@ function removeUploadedFiles(files: Express.Multer.File[]) {
   }
 }
 
+// The saved file's extension comes from the upload allow-list and its content was checked against
+// it, so it is trusted over the client's file name and mime type.
+const savedExt = (file: Express.Multer.File) => path.extname(file.path || file.originalname).toLowerCase();
+
 function mediaKind(file: Express.Multer.File): "IMAGE" | "VIDEO" {
-  const ext = path.extname(file.originalname).toLowerCase();
-  if (file.mimetype.startsWith("video/") || REVIEW_VIDEO_EXTENSIONS.includes(ext)) return "VIDEO";
-  if (file.mimetype.startsWith("image/") || REVIEW_IMAGE_EXTENSIONS.includes(ext)) return "IMAGE";
-  return "IMAGE";
+  const ext = savedExt(file);
+  if (REVIEW_VIDEO_EXTENSIONS.includes(ext)) return "VIDEO";
+  if (REVIEW_IMAGE_EXTENSIONS.includes(ext)) return "IMAGE";
+  return file.mimetype.startsWith("video/") ? "VIDEO" : "IMAGE";
 }
 
 function mimeFor(file: Express.Multer.File, kind: "IMAGE" | "VIDEO") {
-  if (file.mimetype !== "application/octet-stream") return file.mimetype;
-  const ext = path.extname(file.originalname).toLowerCase();
   const byExt: Record<string, string> = {
     ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
     ".heic": "image/heic", ".heif": "image/heif", ".mp4": "video/mp4", ".m4v": "video/mp4",
     ".mov": "video/quicktime", ".webm": "video/webm",
   };
-  return byExt[ext] ?? (kind === "VIDEO" ? "video/mp4" : "image/jpeg");
+  return byExt[savedExt(file)] ?? (kind === "VIDEO" ? "video/mp4" : "image/jpeg");
 }
 
 export async function createProductReview(

@@ -1,24 +1,41 @@
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import {
+  checkedUpload,
+  IMAGE_EXTENSIONS,
+  OFFICE_EXTENSIONS,
+  PDF_EXTENSIONS,
+  safeExtension,
+  UploadRejectedError,
+} from "../utils/uploadSafety";
 
-// ─── Shared file filter ───────────────────────────────────────────────────────
+// Every upload below takes only the extensions in its allow-list, saves the file under a
+// lowercase extension from that list, and then checks the file's first bytes (checkedUpload).
+// See utils/uploadSafety.ts.
 
-const imageFileFilter = (req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
-  const allowedMimes = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif", "application/octet-stream"];
-  if (allowedMimes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Invalid file type. Only JPEG, PNG, WebP, and HEIC images are allowed."));
-  }
-};
+function ensureDir(dir: string) {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function allowOnly(allowed: readonly string[], message: string) {
+  return (_req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
+    if (safeExtension(file.originalname, file.mimetype, allowed)) cb(null, true);
+    else cb(new UploadRejectedError(message));
+  };
+}
+
+/** The extension the file is saved under; the filter has already refused anything outside the list. */
+const extOf = (file: Express.Multer.File, allowed: readonly string[]) =>
+  safeExtension(file.originalname, file.mimetype, allowed) ?? "";
+
+const IMAGE_MESSAGE = "Invalid file type. Only JPEG, PNG, WebP, and HEIC images are allowed.";
+const imageFileFilter = allowOnly(IMAGE_EXTENSIONS, IMAGE_MESSAGE);
 
 // ─── Verification ID documents ───────────────────────────────────────────────
 
-const verificationsDir = path.join(process.cwd(), "uploads", "verifications");
-if (!fs.existsSync(verificationsDir)) {
-  fs.mkdirSync(verificationsDir, { recursive: true });
-}
+const verificationsDir = ensureDir(path.join(process.cwd(), "uploads", "verifications"));
 
 const verificationStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -28,28 +45,20 @@ const verificationStorage = multer.diskStorage({
     const userId = (req as any).userId || "unknown";
     const timestamp = Date.now();
     const side = file.fieldname; // 'idDocumentFront' or 'idDocumentBack'
-    const ext = path.extname(file.originalname);
-    cb(null, `${userId}_${timestamp}_${side}${ext}`);
+    cb(null, `${userId}_${timestamp}_${side}${extOf(file, IMAGE_EXTENSIONS)}`);
   },
 });
 
-export const upload = multer({
+export const upload = checkedUpload(multer({
   storage: verificationStorage,
   fileFilter: imageFileFilter,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
-});
+}));
 
 // ─── Training images ─────────────────────────────────────────────────────────
 
-const trainingsBgDir = path.join(process.cwd(), "uploads", "trainings-bg-img");
-if (!fs.existsSync(trainingsBgDir)) {
-  fs.mkdirSync(trainingsBgDir, { recursive: true });
-}
-
-const trainingsSpeakerDir = path.join(process.cwd(), "uploads", "trainings-speaker-img");
-if (!fs.existsSync(trainingsSpeakerDir)) {
-  fs.mkdirSync(trainingsSpeakerDir, { recursive: true });
-}
+const trainingsBgDir = ensureDir(path.join(process.cwd(), "uploads", "trainings-bg-img"));
+const trainingsSpeakerDir = ensureDir(path.join(process.cwd(), "uploads", "trainings-speaker-img"));
 
 const trainingBgStorage = multer.diskStorage({
   destination: (_req, file, cb) => {
@@ -57,56 +66,40 @@ const trainingBgStorage = multer.diskStorage({
   },
   filename: (_req, file, cb) => {
     const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
     const prefix = file.fieldname === "speakerImage" ? "speaker" : "training";
     const suffix = Math.random().toString(36).slice(2, 6);
-    cb(null, `${prefix}_${timestamp}_${suffix}${ext}`);
+    cb(null, `${prefix}_${timestamp}_${suffix}${extOf(file, IMAGE_EXTENSIONS)}`);
   },
 });
 
-export const uploadTrainingBg = multer({
+export const uploadTrainingBg = checkedUpload(multer({
   storage: trainingBgStorage,
   fileFilter: imageFileFilter,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB — backgrounds can be larger
-});
+}));
 
 // ─── Training cancellation supporting documents ─────────────────────────────
 
-const trainingRequestsDir = path.join(process.cwd(), "uploads", "training-requests");
-if (!fs.existsSync(trainingRequestsDir)) {
-  fs.mkdirSync(trainingRequestsDir, { recursive: true });
-}
+const trainingRequestsDir = ensureDir(path.join(process.cwd(), "uploads", "training-requests"));
+const TRAINING_REQUEST_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ...PDF_EXTENSIONS];
 
 const trainingRequestStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, trainingRequestsDir),
   filename: (req, file, cb) => {
     const userId = (req as any).userId || "unknown";
-    const ext = path.extname(file.originalname);
-    cb(null, `${userId}_request_${Date.now()}${ext}`);
+    cb(null, `${userId}_request_${Date.now()}${extOf(file, TRAINING_REQUEST_EXTENSIONS)}`);
   },
 });
 
-export const uploadTrainingRequestDocument = multer({
+export const uploadTrainingRequestDocument = checkedUpload(multer({
   storage: trainingRequestStorage,
-  fileFilter: (_req, file, cb) => {
-    const allowed = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "application/pdf",
-    ];
-    if (allowed.includes(file.mimetype)) cb(null, true);
-    else cb(new Error("Supporting document must be a PDF, JPEG, PNG, or WebP file."));
-  },
+  fileFilter: allowOnly(TRAINING_REQUEST_EXTENSIONS, "Supporting document must be a PDF, JPEG, PNG, or WebP file."),
   limits: { fileSize: 10 * 1024 * 1024 },
-});
+}));
 
 // ─── Profile pictures ─────────────────────────────────────────────────────────
 
-const profilePicturesDir = path.join(process.cwd(), "uploads", "profile-pictures");
-if (!fs.existsSync(profilePicturesDir)) {
-  fs.mkdirSync(profilePicturesDir, { recursive: true });
-}
+const profilePicturesDir = ensureDir(path.join(process.cwd(), "uploads", "profile-pictures"));
 
 const profilePictureStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -114,23 +107,19 @@ const profilePictureStorage = multer.diskStorage({
   },
   filename: (req, file, cb) => {
     const userId = (req as any).userId || "unknown";
-    const ext = path.extname(file.originalname);
-    cb(null, `${userId}_profile_${Date.now()}${ext}`);
+    cb(null, `${userId}_profile_${Date.now()}${extOf(file, IMAGE_EXTENSIONS)}`);
   },
 });
 
-export const uploadProfilePicture = multer({
+export const uploadProfilePicture = checkedUpload(multer({
   storage: profilePictureStorage,
   fileFilter: imageFileFilter,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
-});
+}));
 
 // ─── Before & After media ─────────────────────────────────────────────────────
 
-const baMediaDir = path.join(process.cwd(), "uploads", "ba-media");
-if (!fs.existsSync(baMediaDir)) {
-  fs.mkdirSync(baMediaDir, { recursive: true });
-}
+const baMediaDir = ensureDir(path.join(process.cwd(), "uploads", "ba-media"));
 
 const baMediaStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -139,23 +128,20 @@ const baMediaStorage = multer.diskStorage({
   filename: (req, file, cb) => {
     const userId = (req as any).userId || "unknown";
     const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
-    cb(null, `${userId}_ba_${timestamp}_${Math.random().toString(36).slice(2, 6)}${ext}`);
+    cb(null, `${userId}_ba_${timestamp}_${Math.random().toString(36).slice(2, 6)}${extOf(file, IMAGE_EXTENSIONS)}`);
   },
 });
 
-export const uploadBAMedia = multer({
+export const uploadBAMedia = checkedUpload(multer({
   storage: baMediaStorage,
   fileFilter: imageFileFilter,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
-});
+}));
 
 // ─── Contest media ────────────────────────────────────────────────────────────
 
-const contestMediaDir = path.join(process.cwd(), "uploads", "contest-media");
-if (!fs.existsSync(contestMediaDir)) {
-  fs.mkdirSync(contestMediaDir, { recursive: true });
-}
+const contestMediaDir = ensureDir(path.join(process.cwd(), "uploads", "contest-media"));
+const CONTEST_EXTENSIONS = [...IMAGE_EXTENSIONS, ".mp4", ".mov", ".m4v", ".avi"];
 
 const contestMediaStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -164,69 +150,49 @@ const contestMediaStorage = multer.diskStorage({
   filename: (req, file, cb) => {
     const userId = (req as any).userId || "unknown";
     const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
-    cb(null, `${userId}_contest_${timestamp}_${Math.random().toString(36).slice(2, 6)}${ext}`);
+    cb(null, `${userId}_contest_${timestamp}_${Math.random().toString(36).slice(2, 6)}${extOf(file, CONTEST_EXTENSIONS)}`);
   },
 });
 
-const contestFileFilter = (req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
-  const allowedMimes = [
-    "image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif",
-    "video/mp4", "video/quicktime", "video/x-msvideo",
-    "application/octet-stream", // React Native sometimes sends this for picked media
-  ];
-  if (allowedMimes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Invalid file type. Only JPEG, PNG, WebP, HEIC images and MP4/MOV/AVI videos are allowed."));
-  }
-};
-
-export const uploadContestMedia = multer({
+export const uploadContestMedia = checkedUpload(multer({
   storage: contestMediaStorage,
-  fileFilter: contestFileFilter,
+  fileFilter: allowOnly(
+    CONTEST_EXTENSIONS,
+    "Invalid file type. Only JPEG, PNG, WebP, HEIC images and MP4/MOV/AVI videos are allowed.",
+  ),
   limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB for videos
-});
+}));
 
 // ─── Product review media ─────────────────────────────────────────────────────
 
-const reviewMediaDir = path.join(process.cwd(), "uploads", "review-media");
-if (!fs.existsSync(reviewMediaDir)) {
-  fs.mkdirSync(reviewMediaDir, { recursive: true });
-}
+const reviewMediaDir = ensureDir(path.join(process.cwd(), "uploads", "review-media"));
 
 export const REVIEW_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"];
 export const REVIEW_VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm"];
+const REVIEW_EXTENSIONS = [...REVIEW_IMAGE_EXTENSIONS, ...REVIEW_VIDEO_EXTENSIONS];
 
 const reviewMediaStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, reviewMediaDir),
   filename: (req, file, cb) => {
     const userId = (req as any).userId || "unknown";
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${userId}_review_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
+    cb(null, `${userId}_review_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${extOf(file, REVIEW_EXTENSIONS)}`);
   },
 });
 
 // Photos and short videos; the per-kind size and count limits are checked in the review service.
-export const uploadReviewMedia = multer({
+export const uploadReviewMedia = checkedUpload(multer({
   storage: reviewMediaStorage,
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const knownExt = REVIEW_IMAGE_EXTENSIONS.includes(ext) || REVIEW_VIDEO_EXTENSIONS.includes(ext);
-    const knownMime =
-      file.mimetype.startsWith("image/") || file.mimetype.startsWith("video/") || file.mimetype === "application/octet-stream";
-    if (knownExt && knownMime) cb(null, true);
-    else cb(new Error("Review media must be a JPEG, PNG, WebP or HEIC photo, or an MP4, MOV or WebM video."));
-  },
+  fileFilter: allowOnly(
+    REVIEW_EXTENSIONS,
+    "Review media must be a JPEG, PNG, WebP or HEIC photo, or an MP4, MOV or WebM video.",
+  ),
   limits: { fileSize: 50 * 1024 * 1024, files: 6 },
-});
+}));
 
 // ─── Training documents ───────────────────────────────────────────────────────
 
-const trainingDocsDir = path.join(process.cwd(), "uploads", "training-docs");
-if (!fs.existsSync(trainingDocsDir)) {
-  fs.mkdirSync(trainingDocsDir, { recursive: true });
-}
+const trainingDocsDir = ensureDir(path.join(process.cwd(), "uploads", "training-docs"));
+const TRAINING_DOC_EXTENSIONS = [...IMAGE_EXTENSIONS, ...PDF_EXTENSIONS, ...OFFICE_EXTENSIONS];
 
 const trainingDocStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -234,41 +200,19 @@ const trainingDocStorage = multer.diskStorage({
   },
   filename: (_req, file, cb) => {
     const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
-    cb(null, `doc_${timestamp}_${Math.random().toString(36).slice(2, 6)}${ext}`);
+    cb(null, `doc_${timestamp}_${Math.random().toString(36).slice(2, 6)}${extOf(file, TRAINING_DOC_EXTENSIONS)}`);
   },
 });
 
-const trainingDocFileFilter = (req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
-  // Allow images, PDFs, and common document types
-  const allowedMimes = [
-    "image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif",
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/octet-stream",
-  ];
-  if (allowedMimes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Invalid file type. Only images, PDFs, and documents are allowed."));
-  }
-};
-
-export const uploadTrainingDocs = multer({
+export const uploadTrainingDocs = checkedUpload(multer({
   storage: trainingDocStorage,
-  fileFilter: trainingDocFileFilter,
+  fileFilter: allowOnly(TRAINING_DOC_EXTENSIONS, "Invalid file type. Only images, PDFs, and documents are allowed."),
   limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB
-});
+}));
 
 // ─── Ad images ───────────────────────────────────────────────────────────────
 
-const adsDir = path.join(process.cwd(), "uploads", "ads");
-if (!fs.existsSync(adsDir)) {
-  fs.mkdirSync(adsDir, { recursive: true });
-}
+const adsDir = ensureDir(path.join(process.cwd(), "uploads", "ads"));
 
 const adsStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -276,35 +220,31 @@ const adsStorage = multer.diskStorage({
   },
   filename: (_req, file, cb) => {
     const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
-    cb(null, `ad_${timestamp}_${Math.random().toString(36).slice(2, 6)}${ext}`);
+    cb(null, `ad_${timestamp}_${Math.random().toString(36).slice(2, 6)}${extOf(file, IMAGE_EXTENSIONS)}`);
   },
 });
 
-export const uploadAdImage = multer({
+export const uploadAdImage = checkedUpload(multer({
   storage: adsStorage,
   fileFilter: imageFileFilter,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
-});
+}));
 
 // Banner photos are wide and often come straight from a designer, so they get more room;
 // the controller re-encodes them to a smaller JPEG in the same public folder.
-export const uploadBannerImage = multer({
+export const uploadBannerImage = checkedUpload(multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, adsDir),
     filename: (_req, file, cb) =>
-      cb(null, `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${path.extname(file.originalname)}`),
+      cb(null, `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${extOf(file, IMAGE_EXTENSIONS)}`),
   }),
   fileFilter: imageFileFilter,
   limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB
-});
+}));
 
 // ─── Chat images ──────────────────────────────────────────────────────────────
 
-const chatImagesDir = path.join(process.cwd(), "uploads", "chat");
-if (!fs.existsSync(chatImagesDir)) {
-  fs.mkdirSync(chatImagesDir, { recursive: true });
-}
+const chatImagesDir = ensureDir(path.join(process.cwd(), "uploads", "chat"));
 
 const chatImageStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -313,23 +253,19 @@ const chatImageStorage = multer.diskStorage({
   filename: (req, file, cb) => {
     const userId = (req as any).userId || "unknown";
     const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
-    cb(null, `${userId}_${timestamp}${ext}`);
+    cb(null, `${userId}_${timestamp}${extOf(file, IMAGE_EXTENSIONS)}`);
   },
 });
 
-export const uploadChatImage = multer({
+export const uploadChatImage = checkedUpload(multer({
   storage: chatImageStorage,
   fileFilter: imageFileFilter,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
-});
+}));
 
 // ─── Product images (admin catalog) ───────────────────────────────────────────
 
-const productImagesDir = path.join(process.cwd(), "uploads", "product-images");
-if (!fs.existsSync(productImagesDir)) {
-  fs.mkdirSync(productImagesDir, { recursive: true });
-}
+const productImagesDir = ensureDir(path.join(process.cwd(), "uploads", "product-images"));
 
 const productImageStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -337,13 +273,12 @@ const productImageStorage = multer.diskStorage({
   },
   filename: (_req, file, cb) => {
     const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
-    cb(null, `product_${timestamp}_${Math.random().toString(36).slice(2, 6)}${ext}`);
+    cb(null, `product_${timestamp}_${Math.random().toString(36).slice(2, 6)}${extOf(file, IMAGE_EXTENSIONS)}`);
   },
 });
 
-export const uploadProductImage = multer({
+export const uploadProductImage = checkedUpload(multer({
   storage: productImageStorage,
   fileFilter: imageFileFilter,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
-});
+}));
