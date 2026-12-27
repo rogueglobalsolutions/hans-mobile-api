@@ -1,0 +1,2 @@
+# Server scripts run on Linux: keep LF line endings even on a Windows checkout.
+scripts/backup/* text eol=lf

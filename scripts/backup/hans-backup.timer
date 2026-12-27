@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Hans backup every night at 03:00 Manila time
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Manila
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
