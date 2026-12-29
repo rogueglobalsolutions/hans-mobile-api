@@ -109,7 +109,8 @@ rclone copy "$DAY_DIR" "${REMOTE}daily/$STAMP" --log-level NOTICE
 CURRENT_STEP="mirror uploads"
 for folder in uploads public; do
   if [[ -d "$API_DIR/$folder" ]]; then
-    rclone sync "$API_DIR/$folder" "${REMOTE}files/$folder" \
+    # --links keeps symlinks (e.g. product folders that point at another folder) as .rclonelink files.
+    rclone sync "$API_DIR/$folder" "${REMOTE}files/$folder" --links \
       --backup-dir "${REMOTE}files-changed/$STAMP/$folder" --log-level NOTICE
   fi
 done

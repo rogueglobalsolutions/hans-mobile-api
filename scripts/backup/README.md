@@ -54,7 +54,7 @@ sudo -u postgres pg_restore --no-owner -d hans_restore_test /tmp/restore/myapp_d
 
 Config files: `sudo rclone copy gcrypt:daily/<stamp>/config.tar.gz /tmp/restore/` then `tar -tzf` to list and `tar -xzf` to extract.
 
-Uploads: `sudo rclone copy gcrypt:files/uploads /srv/hans-mobile-api/uploads` (and `public`), then
+Uploads: `sudo rclone copy --links gcrypt:files/uploads /srv/hans-mobile-api/uploads` (and `public`; `--links` turns the saved `.rclonelink` files back into symlinks), then
 `sudo chown -R ramoj745: /srv/hans-mobile-api/uploads /srv/hans-mobile-api/public`.
 
 On a new server: install rclone, recreate the `gdrive` remote (same OAuth client, `drive.file` scope,
