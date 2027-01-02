@@ -2,7 +2,8 @@ import crypto from "crypto";
 
 /**
  * Second sign-in step for admin accounts: after the password, a 6-digit code is emailed and must be
- * entered before a session token is issued.
+ * entered before a session token is issued. The same codes confirm sensitive admin actions; `purpose`
+ * ties each code to one action, so it cannot be used for anything else.
  *
  * Challenges live in this process only, like the login rate limiter: fine for the single API
  * instance. A restart drops pending codes, and the admin simply signs in again.
@@ -17,8 +18,11 @@ export const LOGIN_CODE_EXPIRED = "This code has expired. Please sign in again."
 export const LOGIN_CODE_LOCKED = "Too many incorrect codes. Please sign in again.";
 export const LOGIN_CODE_SEND_FAILED = "We could not send the sign-in code. Please try again.";
 
+const LOGIN_PURPOSE = "login";
+
 interface Challenge {
   userId: string;
+  purpose: string;
   codeHash: Buffer;
   expiresAt: number;
   attempts: number;
@@ -36,10 +40,11 @@ function purgeExpired(now: number) {
   }
 }
 
-/** Starts a challenge for the user; any earlier one for the same user stops working. */
-export function createLoginChallenge(userId: string, now: number = Date.now()) {
+/** Starts a challenge for the user; their earlier one of the same sort (sign-in or action) stops working. */
+export function createLoginChallenge(userId: string, now: number = Date.now(), purpose: string = LOGIN_PURPOSE) {
   for (const [id, challenge] of challenges) {
-    if (challenge.userId === userId) challenges.delete(id);
+    const sameSort = (challenge.purpose === LOGIN_PURPOSE) === (purpose === LOGIN_PURPOSE);
+    if (challenge.userId === userId && sameSort) challenges.delete(id);
   }
   if (challenges.size >= MAX_CHALLENGES) {
     purgeExpired(now);
@@ -51,7 +56,7 @@ export function createLoginChallenge(userId: string, now: number = Date.now()) {
 
   const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, "0");
   const challengeId = crypto.randomBytes(24).toString("base64url");
-  challenges.set(challengeId, { userId, codeHash: hashCode(code), expiresAt: now + LOGIN_CODE_TTL_MS, attempts: 0 });
+  challenges.set(challengeId, { userId, purpose, codeHash: hashCode(code), expiresAt: now + LOGIN_CODE_TTL_MS, attempts: 0 });
   return { challengeId, code };
 }
 
@@ -60,8 +65,14 @@ export function dropLoginChallenge(challengeId: string) {
 }
 
 /** Checks the code. Returns the user id once; throws with a user-facing message otherwise. */
-export function consumeLoginChallenge(challengeId: string, code: string, now: number = Date.now()): string {
+export function consumeLoginChallenge(
+  challengeId: string,
+  code: string,
+  now: number = Date.now(),
+  purpose: string = LOGIN_PURPOSE,
+): string {
   const challenge = challenges.get(challengeId);
+  if (challenge && challenge.purpose !== purpose) throw new Error(LOGIN_CODE_EXPIRED);
   if (!challenge || challenge.expiresAt <= now) {
     challenges.delete(challengeId);
     throw new Error(LOGIN_CODE_EXPIRED);

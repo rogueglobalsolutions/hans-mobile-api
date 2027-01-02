@@ -257,6 +257,7 @@ model User {
   createdDraftOrders       DraftOrder[]            @relation("DraftOrderCreator")
   productReviews           ProductReview[]         @relation("ProductReviewAuthor")
   moderatedProductReviews  ProductReview[]         @relation("ProductReviewModerator")
+  adminInvitesSent         AdminInvite[]
 
   @@index([role, accountStatus])
   @@index([accountStatus, hasSubmittedVerification])
@@ -276,6 +277,22 @@ model Otp {
   createdAt DateTime @default(now())
 
   @@index([userId, used])
+}
+
+/// An emailed link that lets someone set a password and become an admin. Works once, until expiresAt.
+model AdminInvite {
+  id          String    @id @default(uuid())
+  fullName    String
+  email       String
+  tokenHash   String    @unique // SHA-256 of the token in the link; the token itself is never stored
+  invitedById String?
+  invitedBy   User?     @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime? // Cancelled, or replaced by a newer invite
+  createdAt   DateTime  @default(now())
+
+  @@index([email])
 }
 
 model Training {

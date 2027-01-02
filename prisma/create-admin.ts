@@ -21,7 +21,7 @@ async function main() {
   console.log("Phone number must be in E.164 format (e.g. +639XXXXXXXXX, +1XXXXXXXXXX)\n");
 
   const fullName    = (await ask("Full name: ")).trim();
-  const email       = (await ask("Email: ")).trim();
+  const email       = (await ask("Email: ")).trim().toLowerCase(); // sign-in lowercases it too
   const phoneRaw    = (await ask("Phone number: ")).trim();
   const password    = (await ask("Password: ")).trim();
 

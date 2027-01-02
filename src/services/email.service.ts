@@ -75,6 +75,70 @@ export async function sendLoginCodeEmail(to: string, code: string): Promise<bool
   }
 }
 
+/** Code that confirms one sensitive admin action, e.g. "give admin access to ana@company.com". */
+export async function sendAdminActionCodeEmail(to: string, code: string, action: string): Promise<boolean> {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
+    console.log(`\n========== ADMIN ACTION CODE ==========\nTo: ${to}\nAction: ${action}\nCode: ${code}\n=======================================\n`);
+    return true;
+  }
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      to,
+      subject: "Confirm a change to admin access",
+      text: `Your code to ${action} is: ${code}\n\nIt expires in 10 minutes. If you did not ask for this, change your password right away.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 440px; margin: 0 auto;">
+          <h2>Confirm a change to admin access</h2>
+          <p>Enter this code to <strong>${escapeEmailHtml(action)}</strong>:</p>
+          <h1 style="font-size: 32px; letter-spacing: 8px; text-align: center; background: #f5f5f5; padding: 20px; border-radius: 8px;">${code}</h1>
+          <p style="color: #666;">It expires in 10 minutes.</p>
+          <p style="color: #666;">If you did not ask for this, change your password right away.</p>
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to send admin action code email:", error);
+    return false;
+  }
+}
+
+/** The link a new admin uses to set their password. */
+export async function sendAdminInviteEmail(data: {
+  to: string;
+  fullName: string;
+  invitedBy: string;
+  url: string;
+  expiresInHours: number;
+}): Promise<boolean> {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
+    console.log(`\n========== ADMIN INVITE ==========\nTo: ${data.to}\nLink: ${data.url}\n==================================\n`);
+    return true;
+  }
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      to: data.to,
+      subject: "You are invited to the Hans Biomed admin",
+      text: `Hi ${data.fullName},\n\n${data.invitedBy} invited you to the Hans Biomed admin. Set your password here:\n${data.url}\n\nThe link works once and expires in ${data.expiresInHours} hours. If you did not expect this, ignore this email.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #0e1a33;">
+          <h2 style="color: #16305c;">You are invited to the Hans Biomed admin</h2>
+          <p>Hi ${escapeEmailHtml(data.fullName)},</p>
+          <p>${escapeEmailHtml(data.invitedBy)} invited you as an admin. Set your password to start. Each time you sign in, we send a code to this email address.</p>
+          <p style="text-align:center;margin:24px 0"><a href="${escapeEmailHtml(data.url)}" style="background:#16305c;color:#fff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;display:inline-block">Set your password</a></p>
+          <p style="color:#5f6b82;font-size:13px">The link works once and expires in ${data.expiresInHours} hours. If you did not expect this, ignore this email.</p>
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to send admin invite email:", error);
+    return false;
+  }
+}
+
 export async function sendAppointmentApprovalEmail(
   to: string,
   fullName: string,

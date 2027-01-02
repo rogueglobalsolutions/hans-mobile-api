@@ -13,6 +13,7 @@ import * as adminDashboardController from "../controllers/adminDashboard.control
 import * as adminTools from "../controllers/adminTools.controller";
 import * as bannerController from "../controllers/banner.controller";
 import * as storeHomeController from "../controllers/storeHome.controller";
+import * as adminAccess from "../controllers/adminAccess.controller";
 import { authenticateToken, requireRole } from "../middleware/auth";
 import { Role } from "../generated/prisma/enums";
 import { uploadTrainingBg, uploadTrainingDocs, uploadProductImage, uploadBannerImage } from "../middleware/upload";
@@ -94,6 +95,15 @@ router.get("/ba/stats", baController.getBAStats);
 // ─── Sales Rep management ─────────────────────────────────────────────────────
 
 router.post("/sales-reps", salesRepController.createSalesRep);
+
+// ─── Admin users ──────────────────────────────────────────────────────────────
+
+router.get("/admins", adminAccess.list);
+router.post("/admins/invites/code", adminAccess.requestInviteCode);
+router.post("/admins/invites", adminAccess.invite);
+router.delete("/admins/invites/:id", adminAccess.cancelInvite);
+router.post("/admins/:id/remove/code", adminAccess.requestRemoveCode);
+router.post("/admins/:id/remove", adminAccess.remove);
 
 // ─── Commerce management ──────────────────────────────────────────────────────
 

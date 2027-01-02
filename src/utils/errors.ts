@@ -290,6 +290,12 @@ const FALLBACK_MESSAGES: Record<string, string> = {
   getEnrollees: "Failed to load enrollees.",
   listSalesReps: "Failed to load sales representatives.",
   createSalesRep: "Failed to create sales rep account. Please try again.",
+  // Admin users
+  listAdmins: "Failed to load admin users.",
+  inviteAdmin: "Failed to send the invite. Please try again.",
+  cancelAdminInvite: "Failed to cancel the invite. Please try again.",
+  removeAdmin: "Failed to remove access. Please try again.",
+  acceptAdminInvite: "Could not set up your account. Please try again.",
   // Training documents
   getFolders: "Failed to load folders.",
   createFolder: "Failed to create folder. Please try again.",
